@@ -155,7 +155,8 @@ decision 9 are in `CLAUDE.md`.
 5. **Shell operator scripts.** A shell script under `operator_paths` fails `operator-contract`, because the subprocess, token, and dry-run
    rules cannot be checked there. The platform's scripts of this kind would need to be Python.
 6. **Which checks belong on the base-against-head list of `pr-contract.yml`.** ADR-009 decision 14 lists the six policy checks
-   (`workflow-policy`, `no-claude-in-workflows`, `forbidden-api`, `owned-drift`, `operator-contract`, `dependabot-config`).
+   (`workflow-policy`, `no-claude-in-workflows`, `forbidden-api`, `owned-drift`, `operator-contract`, `dependabot-config`; all six
+   are on the list now).
    `operator-contract` belongs there: its policy (`operator_paths`, `operator_commands`) comes from the base commit and a pull
    request must not widen it. `claude-md` and `deny-list` do not: they have no policy input to read from the base, and the base's
    copy of the check would still compare the head's `CLAUDE.md` with the head's `state.toml`, and the head's `required-deny.txt`
@@ -167,7 +168,7 @@ decision 9 are in `CLAUDE.md`.
    fails `pr-contract` (ADR-009 decision 14 removed the bootstrap skip), so the pull request that adds the checker cannot also add it
    to the list without failing its own `pr-contract`. The follow-up, after this one is merged: in `.github/workflows/pr-contract.yml`
    add `operator-contract` to the id list of the step "Run the policy checks of the base against the head" and update the comment
-   above it (the checks that a later row adds were `owned-drift`, now on the list, and `dependabot-config`; `claude-md` and `deny-list` are not on it, with
+   above it (the checks that a later row adds were `owned-drift` and `dependabot-config`, both now on the list; `claude-md` and `deny-list` are not on it, with
    the reason of point 6). In `template-dev/tests/pr_contract/test_policy_commands.py`: copy `scripts/pr_contract` into the base layout
    of `setUp` (the check reads its policy with that package), give the base configuration `operator_paths` and `operator_commands`
    (the check fails closed on a configuration without `operator_paths`), add `operator-contract` to the list asserted by

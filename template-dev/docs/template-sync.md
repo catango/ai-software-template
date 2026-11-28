@@ -153,7 +153,7 @@ The entries are read from the head: a project declares a divergence in the PR th
 
 1. In `.github/workflows/pr-contract.yml`, step "Run the policy checks of the base against the head", add `owned-drift` to the id list:
    `for id in workflow-policy "no-cl""aude-in-workflows" forbidden-api operator-contract cr-layout owned-drift; do`. Update the comment above
-   it: `owned-drift` joins (it reads the hashes from the base commit); only `dependabot-config` is still to come.
+   it: `owned-drift` joins (it reads the hashes from the base commit); `dependabot-config` joined the list in a later follow-up.
 2. Give that step the branch name, as env, never inside the script text: `GATE_HEAD_REF: ${{ github.event.pull_request.head.ref }}` next to
    `GATE_BASE_REF`. (`GITHUB_HEAD_REF` is set by Actions as well; the explicit variable keeps the check independent of that.)
 3. Make the base commit's history available, so that the synced version of a workflow can be found for the pin-bump reading: set

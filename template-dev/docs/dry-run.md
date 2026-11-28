@@ -146,8 +146,8 @@ below, and the approver should check this list against the six they have in mind
 
 1. `owned-drift` on the base-run list of `.github/workflows/pr-contract.yml`, and the explicit `GITHUB_HEAD_REF` of the base-run step
    (`template-sync.md`, "Follow-up PR"). Separate, because a workflow cannot add a checker that its own base lacks.
-2. `dependabot-config` on the same list. The seeded `dependabot.yml`, CODEOWNERS, `SECURITY.md`, and the `codeowners` check arrived with
-   the seeding PR; the list entry follows in a separate PR (`gate.md`, `pr-contract.md`).
+2. `dependabot-config` on the same list. **Done** in a follow-up PR: the seeded `dependabot.yml`, CODEOWNERS, `SECURITY.md`, and the
+   `codeowners` check arrived with the seeding PR, and the list entry followed separately (`gate.md`, `pr-contract.md`).
 3. The private-repository checklist of the PR templates (CR-43 S-16; `pr-contract.md`).
 4. ADR-010 items: the always-loaded 20 KiB group, `output-budget`, `skill-layout`, the extended `size-budget`, and `scripts/metrics`
    (`instructions.md`, `skills-core.md`).

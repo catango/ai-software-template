@@ -61,15 +61,13 @@ every key sits in each fixture case and is never read.
 `pr-contract.yml` runs on `pull_request` with read scopes only and no secret. It checks out the base commit and the head commit
 (in `head/`, read-only while the checks run, no persisted credentials), runs `scripts/pr-contract` from the base with the token
 as `GH_TOKEN` for `gh`, then runs the policy checks of the base commit against the head files with `GATE_BASE_REF` set. A checker
-missing on the base commit is a failure; there is no bootstrap skip. Six checks run: `workflow-policy`,
-`no-claude-in-workflows`, `forbidden-api`, and, since the follow-ups below, `operator-contract`, `cr-layout` and `owned-drift`.
-`dependabot-config` (created by the seeding PR) joins the list in a separate PR after that one is merged: a checker missing on the
-base commit fails the job.
+missing on the base commit is a failure; there is no bootstrap skip. Seven checks run: `workflow-policy`,
+`no-claude-in-workflows`, `forbidden-api`, and, since the follow-ups below, `operator-contract`, `cr-layout`, `owned-drift` and
+`dependabot-config`. `codeowners` is not on the list (see "`dependabot-config` joins the list").
 
 ## Left to later rows
 
-- The policy check `dependabot-config`: the seeding PR created it, and it joins the list in `pr-contract.yml` in a separate PR after
-  that one is merged. (`owned-drift` joined it in the follow-up below.)
+- Nothing is left of the base-run list: `owned-drift` and `dependabot-config` joined it in the follow-ups below.
 - The private-repository checklist of the PR templates (CR-43 S-16). The `codeowners` check exists since the seeding PR.
 - The dry-run step that runs these cases against a generated tree (row 9): `PR_CONTRACT_TREE=<tree> template-dev/run-tests.sh skills`
   already does it for `test_cases.py`, and a run against a generated tree passed while this row was written.
@@ -218,6 +216,26 @@ a consistent state and with a dropped hash; a missing checker; a branch name mad
 
 The PR that makes this change is judged by the `pr-contract` of its base, whose list does not have `owned-drift`: the new list takes effect
 from the next PR after it is merged. On that PR itself `owned-drift` runs only through the `quality-gate` job of `ci.yml`.
+
+#### `dependabot-config` joins the list (follow-up of the seeding PR)
+
+`dependabot-config` is the seventh check of the list. It was created by the seeding PR and could not join the list there: a checker that
+is missing on the base commit fails `pr-contract`. The base's copy reads `.github/dependabot.yml` from the head tree, so a pull request
+that deletes the file gets `.github/dependabot.yml:1: missing`, one that makes it invalid YAML, drops the `github-actions` entry for `/`,
+sets `open-pull-requests-limit: 0` or ignores every dependency gets the matching finding, and a head that also replaces the checker is
+still judged by the base's copy. Exit 77 ("no files": an empty list) counts as ok under the existing `0 | 77` handling, as for every
+check of the list. The check needs `yq`, which the step already installs. Only the id list and the comment above the step changed.
+`test_policy_commands.py` gives the head a valid `dependabot.yml` and tests a deleted file, three invalid files, a head that replaces the
+checker and deletes the file, an empty head (77), and a missing checker on the base; `test_workflow.py` and
+`tests/sync/test_sync_files.py` pin the list.
+
+`codeowners` stays off the list on purpose, as the comment of the workflow says: it compares the head's `.github/CODEOWNERS` with the
+head's `config/project.yaml` and has no policy input to read from the base, so the base's copy would add nothing. Design section 8 does
+not name the base-run list, so it does not differ. A deleted or changed CODEOWNERS is judged by the `quality-gate` job and by the
+code-owner review.
+
+The PR that makes this change is judged by the `pr-contract` of its base, whose list does not have `dependabot-config`: the new list
+takes effect from the next PR after it is merged.
 
 The gate check `deny-list` (`scripts/checks/deny_list.py`) still splits the list on `\n` only. It was left alone on purpose: a preset
 line with an exotic break (for example two entries separated by a form feed) is read there as one entry that is not in
