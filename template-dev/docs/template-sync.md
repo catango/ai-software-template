@@ -43,12 +43,19 @@ the exact follow-up for `pr-contract.yml`, what is not proven here, and the step
    runs is the project's own copy, and the previous one skips every path that the project's manifest already classes seeded; that code
    cannot be changed after the fact. `test_sync_seeded_files.py` runs a frozen copy of it (`template-dev/tests/sync/previous/`) and
    shows the outcome: the first sync brings the new sync code and the new `codeowners` and `dependabot-config` checks (both owned) but
-   none of the three files, so both checks fail with "missing" in the sync PR and in every later PR until the files exist. Two ways out:
-   - **Before the first sync**, add the files by hand in a change PR: `.github/dependabot.yml` and `SECURITY.md` from the tag, and
-     `.github/CODEOWNERS` as the one line `* @<approver_login>` for the approver of `config/project.yaml`. The sync then finds them and
-     leaves them alone (tested).
-   - **Or sync twice**: after the first sync is merged, the next sync to a newer tag runs the new code, finds that the project's
-     history never had the three files, and adds them (tested). Until then the two checks stay red.
+   none of the three files, so both checks fail with "missing" in the sync PR and in every later PR until the files exist. With
+   `quality-gate` a required check, that sync PR cannot be merged as it is. Two routes that rule TC-1 allows (both tested):
+   - **On the sync branch itself.** Add the three files to the `template-sync/<tag>` branch the sync made, with a commit of their own:
+     `.github/dependabot.yml` and `SECURITY.md` from the tag, and `.github/CODEOWNERS` as the one line `* @<approver_login>` for the
+     approver of `config/project.yaml`. List all three, one per line, under "Changed files by class" in the PR body (TC-1 rejects a new
+     seeded path that the body does not list). The two checks, `owned-drift`, and TC-1 then pass.
+   - **Before the first sync**, in a change PR of their own with the same three files. The sync then finds them and leaves them alone.
+   - **Not a route: syncing twice.** A second sync to a newer tag with the new code would add the files (the history of the checked-out
+     commit never had them), but only after the red first sync PR is merged. Merging a PR whose required check fails is a decision of
+     the approver, and the docs do not offer it as a way.
+   The sync PR body written by the previous script says nothing about this, and the new code cannot add a note for it: the script that
+   writes the body is the project's own, so the code that could detect an old script is not the code that runs. A note is therefore
+   left out; this page carries the instructions, and the release notes of the first tag should repeat them.
    No release tag exists yet and the template has no generated project from before this change that is known; the point matters once
    there is one. Projects generated after this change have the files from the start.
 6. **`--check` counts every tag `v<MAJOR>.<MINOR>.<PATCH>`**, not only those in the default branch (that needs a clone). The sync itself

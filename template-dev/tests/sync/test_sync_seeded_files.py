@@ -255,8 +255,8 @@ class FilesTheProjectRemovedAreNotAddedBack(Case):
 class ProjectWithThePreviousSyncCode(Case):
     """A project generated before this change runs its own copy of the sync script, which is the previous one (`previous/`). That code
     skips every path that the project's manifest already classes seeded, so the first sync cannot add the three files; it cannot be
-    changed after the fact. What can be shown: what the first sync leaves, what the next sync does with the new code, and the way
-    that avoids the gap (the files added by hand before the first sync)."""
+    changed after the fact. What can be shown: what the first sync leaves, what the next sync does with the new code, and the ways
+    that avoid the gap (the files added by hand before the first sync, or on the sync branch itself with a body that lists them)."""
 
     def merge(self, branch):
         git(self.tree, "checkout", "-q", "main")
@@ -290,7 +290,47 @@ class ProjectWithThePreviousSyncCode(Case):
             self.assertEqual(status, 1, check)
             self.assertIn("missing", output, check)
 
+    def add_to_the_sync_branch(self):
+        """The first sync with the previous code, then the three files committed on the sync branch itself. Returns (base, head, body)
+        where the body lists them under "Changed files by class", as TC-1 asks for a new seeded path."""
+        self.generate(previous_sync=True)
+        done = self.run_sync("v1.1.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        tag_tree = syncfx.archive(self.remote, "v1.1.0", self.tmp / "b-tree")
+        for rel in (THREE[0], THREE[2]):
+            write(self.tree, rel, read(tag_tree, rel))
+        write(self.tree, THREE[1], PROJECT_LINE)
+        head = syncfx.commit(self.tree, "the three seeded files, added to the sync branch")
+        body = self.body()
+        marker = "Seeded files that exist in the project are never changed or removed by a sync."
+        self.assertIn(marker, body)
+        listing = "".join(f"- `{rel}`\n" for rel in THREE)
+        return self.before, head, body.replace(marker, "Added by hand on this branch, as new seeded paths:\n\n" + listing + "\n" + marker)
+
+    def test_the_three_files_added_to_the_sync_branch_and_listed_in_the_body_pass_tc_1_owned_drift_and_the_checks(self):
+        before, head, body = self.add_to_the_sync_branch()
+        files = changed_files(self.tree, before, head)
+        self.assertTrue({*THREE} <= {f.path for f in files})
+        pr = _Pr(before, head, "template-sync/v1.1.0")
+        found = template_rules.check_template_sync(pr, files, _GitClient(self.tree), markdown.parse(body))
+        self.assertEqual([v.message for v in found], [])
+        done = subprocess.run(["bash", str(self.tree / "scripts/checks/owned-drift.sh")], input="", cwd=self.tree, capture_output=True, text=True,
+                              env=syncfx.env({"GATE_BASE_REF": before, "GITHUB_HEAD_REF": "template-sync/v1.1.0"}))
+        self.assertEqual((done.returncode, done.stdout + done.stderr), (0, ""))
+        for check, (status, output) in self.checks().items():
+            self.assertEqual((status, output), (0, ""), check)
+
+    def test_tc_1_rejects_the_same_commit_when_the_body_leaves_a_file_out(self):
+        before, head, body = self.add_to_the_sync_branch()
+        files = changed_files(self.tree, before, head)
+        pr = _Pr(before, head, "template-sync/v1.1.0")
+        for rel in THREE:
+            with self.subTest(rel):
+                found = template_rules.check_template_sync(pr, files, _GitClient(self.tree), markdown.parse(body.replace(f"- `{rel}`\n", "")))
+                self.assertEqual([v.message for v in found], [f"added seeded path is not listed under 'Changed files by class': {rel}"])
+
     def test_the_next_sync_with_the_new_code_adds_them_once_and_the_checks_pass(self):
+        # This needs the first sync PR, whose two new checks fail with "missing", to be merged: a decision of the approver, not a route.
         self.generate(previous_sync=True)
         self.assertEqual(self.run_sync("v1.1.0").returncode, 0)
         self.merge("template-sync/v1.1.0")
