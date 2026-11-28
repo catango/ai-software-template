@@ -60,8 +60,11 @@ files and both checks (see `manifest-and-config.md`, "Seeded community and secur
 ## `dependabot-config` and `codeowners`
 
 - `dependabot-config` (generic, needs `yq`, which the CI manifest has for both architectures): `.github/dependabot.yml` exists, is
-  valid YAML, has an update entry whose `package-ecosystem` is exactly `github-actions`, and no entry sets
-  `open-pull-requests-limit` to 0 (also quoted). A comment or a directory text that only mentions the ecosystem does not count.
+  valid YAML, has an update entry whose `package-ecosystem` is exactly `github-actions` and that covers `/` (`directory: /`, or
+  `directories` listing `/`), and no entry sets `open-pull-requests-limit` to 0 (also quoted) or carries an `ignore` rule for
+  `dependency-name: "*"` with neither `update-types` nor `versions` (a rule that skips only major versions is allowed). A comment, a
+  directory text, or an entry for another directory that only mentions the ecosystem does not count. The name `"*"` is matched as text:
+  `==` in `yq` reads a star as a wildcard.
 - `codeowners` (template): `.github/CODEOWNERS` is exactly the one line `* @<approver_login>` for the `github.approver_login` of
   `config/project.yaml`, with or without the final newline, and nothing else: no second owner, team, path rule, comment, blank line,
   trailing space or carriage return. A configuration without a valid approver login fails. Findings never print an account name.
