@@ -53,10 +53,11 @@ class Repo:
         return self.git(*args, ok=ok)[1].strip()
 
     def ever_had(self, path):
-        """True when a commit of any ref of the project changed `path`, False when none did, None when the history cannot say: in a
-        shallow clone the absence of a path proves nothing. Used to tell a seeded file that the project deleted from one that it never
-        had."""
-        if self.text("log", "--all", "--format=%H", "-n", "1", "--", path):
+        """True when a commit in the history of the checked-out commit changed `path`, False when none did, None when the history cannot
+        say: in a shallow clone the absence of a path proves nothing. Only `HEAD` counts: another branch (an unmerged sync branch, a
+        stale one), the stash, or a fetched template remote may hold the file without the project ever having had it. Used to tell a
+        seeded file that the project deleted from one that it never had."""
+        if self.text("log", "HEAD", "--format=%H", "-n", "1", "--", path):
             return True
         return None if self.text("rev-parse", "--is-shallow-repository") == "true" else False
 

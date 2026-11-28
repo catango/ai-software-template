@@ -198,6 +198,47 @@ class ExistingFilesOfTheProjectStay(Case):
         self.assertEqual(set(git(self.tree, "diff", "--name-only", before, "HEAD").splitlines()), {THREE[1], *SYNC_FILES})
 
 
+class OnlyTheCheckedOutHistoryCounts(Case):
+    """"The project had the file" means: a commit in the history of the checked-out commit changed it. Another branch, a fetched
+    remote, or the stash may hold the file without the project ever having had it."""
+
+    def test_an_unmerged_sync_branch_that_holds_the_files_does_not_hide_them_from_the_next_sync(self):
+        self.generate()
+        first = self.run_sync("v1.1.0")
+        self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+        self.assertTrue(all((self.tree / rel).is_file() for rel in THREE))
+        # the pull request is closed unmerged: the branch stays, the project goes back to main
+        git(self.tree, "checkout", "-q", "main")
+        self.assertFalse(any((self.tree / rel).exists() for rel in THREE))
+        self.assertIn("template-sync/v1.1.0", git(self.tree, "branch", "--list"))
+        again = self.run_sync("v1.2.0")
+        self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+        self.assertTrue(all((self.tree / rel).is_file() for rel in THREE))
+        self.assertEqual(read(self.tree, THREE[1]), PROJECT_LINE)
+        for rel in THREE:
+            self.assertIn(rel, again.stdout)
+
+    def test_a_fetched_template_remote_that_has_the_files_does_not_hide_them(self):
+        self.generate()
+        git(self.tree, "remote", "add", "template", str(self.remote))
+        git(self.tree, "fetch", "-q", "--no-tags", "template", "main")
+        self.assertNotEqual(git(self.tree, "log", "--all", "--format=%H", "--", THREE[0]).strip(), "", "the fetched history has the file")
+        self.assertEqual(git(self.tree, "log", "HEAD", "--format=%H", "--", THREE[0]).strip(), "")
+        done = self.run_sync("v1.1.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertTrue(all((self.tree / rel).is_file() for rel in THREE))
+
+    def test_a_file_that_the_checked_out_history_had_stays_deleted_whatever_other_branches_hold(self):
+        self.generate("v1.1.0", "B", old_project=False)
+        git(self.tree, "branch", "stale-without-the-file")
+        (self.tree / "SECURITY.md").unlink()
+        syncfx.commit(self.tree, "the project dropped its policy")
+        done = self.run_sync("v1.2.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertFalse((self.tree / "SECURITY.md").exists())
+        self.assertNotIn("SECURITY.md", done.stdout)
+
+
 class FilesTheProjectRemovedAreNotAddedBack(Case):
     def test_a_file_that_the_recorded_commit_had_and_the_project_deleted_stays_deleted(self):
         self.generate("v1.1.0", "B", old_project=False)

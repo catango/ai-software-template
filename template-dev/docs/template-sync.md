@@ -28,9 +28,11 @@ the exact follow-up for `pr-contract.yml`, what is not proven here, and the step
 4. **The manifest version of a tag must equal the tag** (`.template/manifest.toml` says "set when a release tag is created"). The sync
    refuses a tag whose manifest names another version. The release checklist has to set it before the approver tags.
 5. **What "new seeded path" means.** A seeded path of the tag is added once when it is absent from the tree **and** either the project's
-   own manifest has no seeded pattern for it, or lists it by its exact name and **no commit of the project's history ever changed it**
-   (a manifest can name a file before a release ships it: that is how `.github/dependabot.yml`, `.github/CODEOWNERS` and `SECURITY.md`
-   came to be named before they existed). A file inside a seeded directory that the project already has (`scripts/checks.d/`) is never
+   own manifest has no seeded pattern for it, or lists it by its exact name and **no commit in the history of the checked-out commit
+   ever changed it** (`git log HEAD`; a manifest can name a file before a release ships it: that is how `.github/dependabot.yml`,
+   `.github/CODEOWNERS` and `SECURITY.md` came to be named before they existed). Other branches, the stash, and a fetched template
+   remote do not count: an unmerged `template-sync/<tag>` branch that holds the files, or the template added as a remote, must not make
+   a later sync think that the project had and deleted them (both tested). A file inside a seeded directory that the project already has (`scripts/checks.d/`) is never
    added, and a path the project had and deleted is never added back (its history has it). In a shallow clone the history cannot tell a
    deleted file from one that never existed: nothing is added and the plan prints a note for each such path. The history, not the
    commit recorded in `state.toml`, decides, because a recorded commit that already has the file would hide it from every later sync.
