@@ -65,7 +65,7 @@ from fragments at run time, so no identifier-shaped value is committed.
   direct run leaves no bytecode in the repository. A symbolic link to a directory counts as a
   path: removed when `template-only`, refused when kept. Writes never create directories
   outside the root.
-- It prints the configured post-init actions, then the rulesets for a public repository or a
+- It prints the configured post-init actions and, after them, the step that `SECURITY.md` needs (see below), then the rulesets for a public repository or a
   note for a private one. It imports only local-file modules and starts no process; the
   `manifest` test checks that on the syntax tree.
 
@@ -83,7 +83,10 @@ The manifest classes three files as seeded that the template now carries: `.gith
   never keeps the template's line. This is what makes the approver's review count under code-owner review, which the printed
   `main-protection` ruleset requires. The gate check `codeowners` compares the file with `config/project.yaml`.
 - `SECURITY.md`: generic text (private vulnerability reporting through the Security tab, no credentials in a report, what to expect,
-  scope). It has no address and no name.
+  scope). It has no address and no name. **The policy depends on a repository setting**: "Report a vulnerability" exists only while
+  private vulnerability reporting is on, and nothing in the template turns it on. `initialize-project` therefore always prints one more
+  post-init action after the configured ones (print only, like the others): for a public repository, enable the feature; for a private
+  one, where GitHub does not offer it, edit `SECURITY.md` to name the channel to use. The text is neutral and does not come from a preset.
 - The `approver_login` pattern of the configuration schema is stricter than before: it must end in a letter or digit and has at most 39
   characters, the form that the `codeowners` check and the public-repo hygiene check accept for the one line. A login outside it fails
   before anything is written (exit 2). `owner` and `machine_login` keep the looser pattern.

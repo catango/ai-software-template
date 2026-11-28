@@ -486,6 +486,21 @@ class GenerationTests(TempDirTestCase):
             self.assertIn(action, result.stdout)
         for expected in ("main-protection", "release-tags", "pr-contract", "quality-gate"):
             self.assertIn(expected, result.stdout)
+        self.assertIn("Enable private vulnerability reporting", result.stdout)
+
+    def test_the_security_policy_step_is_printed_for_every_configuration_and_names_no_platform(self):
+        for name, expected in (("neutral", "Enable private vulnerability reporting"), ("second", "is not offered for a private repository")):
+            with self.subTest(config=name):
+                tree, result = self.generate(name)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                actions = result.stdout.split("Post-init actions", 1)[1].split("\n\n", 1)[0]
+                self.assertIn(expected, actions)
+                self.assertNotIn("none configured", actions)
+        tree, result = self.generate("neutral")
+        actions = result.stdout.split("Post-init actions", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(len([line for line in actions.splitlines() if line.startswith("  ")]), 1, "the neutral configuration adds no step of its own")
+        dry = helpers.run_init(helpers.export_template(self.make_dir() / "tree"), helpers.NEUTRAL, "--dry-run")
+        self.assertIn("Enable private vulnerability reporting", dry.stdout)
 
     def test_prints_no_rulesets_for_a_private_repository(self):
         tree, result = self.generate("second")

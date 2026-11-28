@@ -14,7 +14,8 @@ Nothing is inherited from the template's own files. The script
      are also added once to permissions.deny in .claude/settings.json. The seeded docs/README.md
      (the locator for the records) and docs/PROJECT.md are carried by the template and kept as
      they are: the template's file is their only source;
-  5. prints the configured post-init actions and the rulesets to apply by hand.
+  5. prints the configured post-init actions, the step that SECURITY.md needs (private vulnerability reporting), and the rulesets to
+     apply by hand.
 
 It works on local files only. It creates no label, ruleset, repository, collaborator, or
 setting. --dry-run prints the plan and writes nothing.
@@ -108,6 +109,16 @@ def toml_state(config, version, commit, owned_hashes):
         out.append(f"{json.dumps(rel)} = {json.dumps(owned_hashes[rel])}\n")
     out.append("\n[overrides]\n")
     return "".join(out)
+
+
+def security_policy_action(config):
+    """The step that the seeded SECURITY.md depends on. It points reporters to the Security tab, where "Report a vulnerability" exists
+    only while private vulnerability reporting is on, and GitHub offers that for public repositories."""
+    if config["github"]["visibility"] == "public":
+        return ("Enable private vulnerability reporting in the security settings of the repository: SECURITY.md sends "
+                "reporters to the Security tab, and \"Report a vulnerability\" is there only while it is on.")
+    return ("Private vulnerability reporting is not offered for a private repository: edit SECURITY.md to name the channel that "
+            "reporters should use, or it points them to a Security tab option that does not exist.")
 
 
 def rulesets_text(config):
@@ -307,13 +318,10 @@ def main(argv=None):
         print(f"Removed {len(template_only)} template-only file(s) and wrote "
               f"{len(seeded) + 1} seeded file(s).")
 
-    actions = config["post_init_actions"]
-    print("\nPost-init actions (from the configuration; nothing is performed):")
-    if actions:
-        for number, action in enumerate(actions, start=1):
-            print(f"  {number}. {action}")
-    else:
-        print("  none configured")
+    actions = [*config["post_init_actions"], security_policy_action(config)]
+    print("\nPost-init actions (the configured ones, then the one that SECURITY.md needs; nothing is performed):")
+    for number, action in enumerate(actions, start=1):
+        print(f"  {number}. {action}")
     print()
     print(rulesets_text(config), end="")
     return 0
