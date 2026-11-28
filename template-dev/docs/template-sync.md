@@ -28,15 +28,27 @@ the exact follow-up for `pr-contract.yml`, what is not proven here, and the step
 4. **The manifest version of a tag must equal the tag** (`.template/manifest.toml` says "set when a release tag is created"). The sync
    refuses a tag whose manifest names another version. The release checklist has to set it before the approver tags.
 5. **What "new seeded path" means.** A seeded path of the tag is added once when it is absent from the tree **and** either the project's
-   own manifest has no seeded pattern for it, or lists it by its exact name while the template commit recorded in `state.toml` did not
-   have the file (a manifest can name a file before a release ships it: that is how `.github/dependabot.yml`, `.github/CODEOWNERS` and
-   `SECURITY.md` reached projects generated before they were seeded). A file inside a seeded directory that the project already has
-   (`scripts/checks.d/`) is never added; a path the project deleted is never added back, because the recorded commit had it. When no
-   commit is recorded, or it is not within the clone (the same 500-commit bound), the sync keeps the old rule and adds nothing for a
-   path that the project's manifest already names. `.github/CODEOWNERS` is written as `* @<approver_login>` from the project's
-   `config/project.yaml`, never from the tag's file (which names the template's approver); when the configuration has no valid
-   approver login the file is not added and the plan says so. The sync script that runs is the project's own, so a project reaches this
-   behaviour with the sync that follows the one that brought the new script ("sync twice").
+   own manifest has no seeded pattern for it, or lists it by its exact name and **no commit of the project's history ever changed it**
+   (a manifest can name a file before a release ships it: that is how `.github/dependabot.yml`, `.github/CODEOWNERS` and `SECURITY.md`
+   came to be named before they existed). A file inside a seeded directory that the project already has (`scripts/checks.d/`) is never
+   added, and a path the project had and deleted is never added back (its history has it). In a shallow clone the history cannot tell a
+   deleted file from one that never existed: nothing is added and the plan prints a note for each such path. The history, not the
+   commit recorded in `state.toml`, decides, because a recorded commit that already has the file would hide it from every later sync.
+   `.github/CODEOWNERS` is written as `* @<approver_login>` from the project's `config/project.yaml`, never from the tag's file (which
+   names the template's approver); only that one key is read, and when it is missing or not a valid account name the file is not
+   added and the plan says which.
+   **A project whose own sync script is older than this change cannot receive the three files with its first sync.** The script that
+   runs is the project's own copy, and the previous one skips every path that the project's manifest already classes seeded; that code
+   cannot be changed after the fact. `test_sync_seeded_files.py` runs a frozen copy of it (`template-dev/tests/sync/previous/`) and
+   shows the outcome: the first sync brings the new sync code and the new `codeowners` and `dependabot-config` checks (both owned) but
+   none of the three files, so both checks fail with "missing" in the sync PR and in every later PR until the files exist. Two ways out:
+   - **Before the first sync**, add the files by hand in a change PR: `.github/dependabot.yml` and `SECURITY.md` from the tag, and
+     `.github/CODEOWNERS` as the one line `* @<approver_login>` for the approver of `config/project.yaml`. The sync then finds them and
+     leaves them alone (tested).
+   - **Or sync twice**: after the first sync is merged, the next sync to a newer tag runs the new code, finds that the project's
+     history never had the three files, and adds them (tested). Until then the two checks stay red.
+   No release tag exists yet and the template has no generated project from before this change that is known; the point matters once
+   there is one. Projects generated after this change have the files from the start.
 6. **`--check` counts every tag `v<MAJOR>.<MINOR>.<PATCH>`**, not only those in the default branch (that needs a clone). The sync itself
    refuses a tag outside the default branch.
 7. **The tag must be within the newest 500 commits of the default branch** of the template (the clone is bounded to that depth). An older

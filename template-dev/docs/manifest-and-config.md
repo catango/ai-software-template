@@ -91,10 +91,13 @@ The manifest classes three files as seeded that the template now carries: `.gith
   characters, the form that the `codeowners` check and the public-repo hygiene check accept for the one line. A login outside it fails
   before anything is written (exit 2). `owner` and `machine_login` keep the looser pattern.
 - Init PR (TC-2): the CODEOWNERS rewrite is a write of a seeded file, so it needs no exception.
-- Sync (`template-sync.md`, point 5): the three paths reach a project generated before this release as new seeded paths. The sync
-  writes `.github/CODEOWNERS` from the project's own `approver_login`, never from the tag's file.
-- Tests: `test_manifest.py` (written from the configuration, dry run listing, invalid logins), `test_dry_run.py` (the generated-tree
-  check), `template-dev/tests/sync/test_sync_seeded_files.py`, and the fixtures of the two checks in `tests/quality-gate/`.
+- Sync (`template-sync.md`, point 5): a project whose own sync script already has this code receives the three paths as new seeded
+  paths (the history of the project decides), with `.github/CODEOWNERS` written from the project's own `approver_login`, never from
+  the tag's file. A project whose sync script is older cannot receive them with its first sync: it adds them by hand once, or syncs
+  twice (`template-sync.md` says what to copy).
+- Tests: `test_manifest.py` (written from the configuration, dry run listing, invalid logins, the printed step), `test_dry_run.py`
+  (the generated-tree check), `template-dev/tests/sync/test_sync_seeded_files.py` (with the previous sync code in
+  `template-dev/tests/sync/previous/`), and the fixtures of the two checks in `tests/quality-gate/`.
 
 ## Points for the approver
 
