@@ -73,8 +73,9 @@ files and both checks (see `manifest-and-config.md`, "Seeded community and secur
 - Both are seeded from the origin with the conventions above: the comments name no record, the rule messages stay. The fixture marker
   file that lists text a finding must not repeat is `NOECHO` (it was `SECRET` in the origin): a tracked file with that word as its name
   made the leak scan read its hash in `state.toml` as a credential assignment.
-- Neither is on the base-run list of `pr-contract.yml` yet: a checker missing on the base commit fails the job, so the entry follows
-  in a separate PR once this one is merged. Only `dependabot-config` is meant for it (the comment of the workflow says so).
+- `dependabot-config` is on the base-run list of `pr-contract.yml` since a follow-up PR (a checker missing on the base commit fails the
+  job, so the entry could not come with the seeding PR); `codeowners` is not meant for it (the comment of the workflow says so, and
+  `pr-contract.md` gives the reason).
 
 ## Points for the approver
 

@@ -21,7 +21,9 @@ sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 from template_sync import state as state_module  # noqa: E402  (renders the state.toml of the owned-drift tests)
 WORKFLOW = ROOT / ".github" / "workflows" / "pr-contract.yml"
 STEP = "Run the policy checks of the base against the head"
-CHECKS = ("workflow-policy", "no-claude-in-workflows", "forbidden-api", "operator-contract", "cr-layout", "owned-drift")
+CHECKS = ("workflow-policy", "no-claude-in-workflows", "forbidden-api", "operator-contract", "cr-layout", "owned-drift", "dependabot-config")
+DEPENDABOT = ".github/dependabot.yml"
+DEPENDABOT_SH = "scripts/checks/dependabot-config.sh"
 BASE_CONFIG = """schema_version: 1
 workflow:
   design_repos: []
@@ -100,6 +102,8 @@ class PolicyCommands(unittest.TestCase):
         # The head: its own repository, with no history in common with the base (the job's shallow checkout of the head commit).
         for relative in (".github/workflows/ci.yml", ".github/workflows/pr-contract.yml", "config/project.yaml"):
             write(self.head, relative, (self.base / relative).read_text())
+        # dependabot-config reads the file from the head tree: a head that passes it has a valid one
+        write(self.head, DEPENDABOT, (ROOT / DEPENDABOT).read_text())
         git(self.head, "init", "-q")
         commit(self.head)
 
@@ -334,6 +338,59 @@ class PolicyCommands(unittest.TestCase):
                         self.assertIn("pr-contract: owned-drift: ok", shown)
                     for tree in (self.base, self.head, self.tmp, pathlib.Path.cwd()):
                         self.assertEqual(sorted(path.name for path in tree.glob("planted*")), [], tree)
+
+    def test_a_head_that_deletes_dependabot_yml_fails_as_missing(self):
+        # The base's checker reads the head file, so deleting the file is a finding and not a skip.
+        self.head_remove(DEPENDABOT)
+        result = self.run_step()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("pr-contract: dependabot-config: failed (exit 1)", result.stdout)
+        self.assertIn(f"{DEPENDABOT}:1: missing", result.stdout)
+        self.assertIn("pr-contract: workflow-policy: ok", result.stdout)
+
+    def test_a_head_with_an_invalid_dependabot_yml_fails(self):
+        for name, text, expected in (
+            ("not yaml", "version: 2\nupdates: [unclosed\n", "not valid YAML"),
+            ("no actions entry", "version: 2\nupdates:\n  - package-ecosystem: pip\n    directory: /\n", "no update entry for the github-actions ecosystem"),
+            ("limit zero", "version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n    open-pull-requests-limit: 0\n",
+             "open-pull-requests-limit is 0"),
+        ):
+            with self.subTest(name=name):
+                self.head_edit(DEPENDABOT, text)
+                result = self.run_step()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("pr-contract: dependabot-config: failed (exit 1)", result.stdout)
+                self.assertIn(f"{DEPENDABOT}:", result.stdout)
+                self.assertIn(expected, result.stdout)
+
+    def test_a_pr_that_replaces_dependabot_config_and_deletes_the_file_still_fails(self):
+        write(self.head, DEPENDABOT_SH, "#!/usr/bin/env bash\nexit 0\n")
+        self.head_remove(DEPENDABOT)
+        result = self.run_step()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"{DEPENDABOT}:1: missing", result.stdout)
+
+    def test_a_head_without_tracked_files_is_ok_because_exit_77_counts_as_ok(self):
+        # Every checker answers 77 ("no files") on an empty list; the loop treats that like 0, also for dependabot-config.
+        empty = self.tmp / "empty-head"
+        git(self.tmp, "init", "-q", str(empty))
+        shutil.rmtree(self.head)
+        shutil.move(str(empty), str(self.head))
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("pr-contract: dependabot-config: ok", result.stdout)
+
+    def test_a_missing_dependabot_config_on_the_base_commit_fails_like_any_other_checker(self):
+        (self.base / DEPENDABOT_SH).unlink()
+        result = self.run_step()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("pr-contract: the checker dependabot-config is missing on the base commit", result.stdout)
+        self.assertIn("pr-contract: workflow-policy: ok", result.stdout)
+
+    def test_codeowners_is_not_on_the_list(self):
+        # It judges the head's CODEOWNERS against the head's configuration (no policy input from the base) and is not meant for the list.
+        result = self.run_step()
+        self.assertNotIn("codeowners", result.stdout + result.stderr)
 
     def test_the_checks_without_a_policy_input_to_read_from_the_base_are_not_on_the_list(self):
         # claude-md and deny-list compare files of the head with each other (CLAUDE.md with state.toml, required-deny.txt with
