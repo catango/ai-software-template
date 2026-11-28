@@ -78,9 +78,10 @@ class Workflow(unittest.TestCase):
     def test_the_base_run_list_is_exactly_the_checks_with_a_policy_input_from_the_base(self):
         # PR #6 (follow-up spec): operator-contract is on the list; claude-md and deny-list are not (nothing to read from the base);
         # cr-layout reads docs_roots from the base configuration like operator-contract reads operator_paths; owned-drift reads the
-        # hashes of state.toml from the base commit (follow-up of row 8). dependabot-config is still to come.
+        # hashes of state.toml from the base commit (follow-up of row 8); dependabot-config reads the head's
+        # .github/dependabot.yml and fails on a deleted file (follow-up of the seeding PR). codeowners is not on it.
         found = re.search(r"for id in ([^;\n]+); do", self.text).group(1).split()
-        self.assertEqual(found, ["workflow-policy", '"no-cl""aude-in-workflows"', "forbidden-api", "operator-contract", "cr-layout", "owned-drift"])
+        self.assertEqual(found, ["workflow-policy", '"no-cl""aude-in-workflows"', "forbidden-api", "operator-contract", "cr-layout", "owned-drift", "dependabot-config"])
 
     def step_text(self, name="Run the policy checks of the base against the head"):
         start = next(i for i, line in enumerate(self.lines) if line.strip() == f"- name: {name}")

@@ -61,6 +61,12 @@ class Classes(unittest.TestCase):
         text = (ROOT / ".github/workflows/pr-contract.yml").read_text()
         self.assertIn("owned-drift", text.split("for id in", 1)[1].split("; do", 1)[0].split())
 
+    def test_the_pr_contract_workflow_lists_dependabot_config_and_not_codeowners_since_the_follow_up(self):
+        # The seeding PR added both checks; the follow-up put dependabot-config on the list. codeowners is not meant for it.
+        ids = (ROOT / ".github/workflows/pr-contract.yml").read_text().split("for id in", 1)[1].split("; do", 1)[0].split()
+        self.assertIn("dependabot-config", ids)
+        self.assertNotIn("codeowners", ids)
+
 
 if __name__ == "__main__":
     unittest.main()
