@@ -57,9 +57,11 @@ jobs:
       # head directory is read-only while they run. The list holds the checks whose policy comes from the base commit:
       # operator-contract (operator_paths, operator_commands) and cr-layout (docs_roots) read the base configuration. The checks
       # that only compare files of the head with each other (the instruction-file and deny-list checks) have no policy input to
-      # read from the base and are not on it. owned-drift joins the list: it reads the hashes of state.toml from the base commit. Only
-      # dependabot-config is still to come. The base commit is fetched with its history, because the check looks for the synced version of a
-      # workflow in it. The branch name is attacker-controlled text: it reaches the checks only through the environment, and they use it quoted.
+      # read from the base and are not on it. owned-drift joins the list: it reads the hashes of state.toml from the base commit.
+      # dependabot-config joins it too: the base's copy reads .github/dependabot.yml of the head, so a pull request that deletes or
+      # empties the file is found. codeowners is not on the list: it compares the head's CODEOWNERS with the head's configuration and
+      # has no policy input to read from the base. The base commit is fetched with its history, because the check looks for the synced
+      # version of a workflow in it. The branch name is attacker-controlled text: it reaches the checks only through the environment, and they use it quoted.
       - name: Run the policy checks of the base against the head
         shell: bash
         env:
@@ -78,7 +80,7 @@ jobs:
           chmod -R a-w head
           failed=0
           # The id of the check that forbids the product name in workflow text is written in two parts, so that this file passes it.
-          for id in workflow-policy "no-cl""aude-in-workflows" forbidden-api operator-contract cr-layout owned-drift; do
+          for id in workflow-policy "no-cl""aude-in-workflows" forbidden-api operator-contract cr-layout owned-drift dependabot-config; do
             checker="$base/scripts/checks/$id.sh"
             if [[ ! -f $checker ]]; then
               echo "pr-contract: the checker $id is missing on the base commit"
