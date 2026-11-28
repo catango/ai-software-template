@@ -4,10 +4,11 @@ For every path of the tag that its own manifest classes `owned`, the project's f
 and no entry of `.template/overrides.toml` names it), added, or kept as it is because an entry names it. A path recorded in `state.toml`
 that the tag no longer ships as owned is removed. A `seeded` file is never changed or removed; a seeded path that is new to the project
 and absent from the tree is added once. "New" means that the project's own manifest has no seeded pattern for the path, or lists it
-by its exact name and the template commit recorded in `state.toml` did not have the file (a manifest names a file before a release
-ships it). `.github/CODEOWNERS` is written from the `approver_login` of the project's own `config/project.yaml`, never from the tag's
-file, which names the template's approver. Template-only paths never arrive, and neither does
-`.template/state.toml` or `.template/overrides.toml` from the tag. A change that rule TC-1 would reject is refused, not made.
+by its exact name and no commit of the project's history ever changed it (a manifest names a file before a release ships it; a file
+that the project had and deleted is not added back; in a shallow clone the answer is unknown and the plan says so). `.github/CODEOWNERS`
+is written from the `approver_login` of the project's own `config/project.yaml`, never from the tag's file, which names the template's
+approver. Template-only paths never arrive, and neither does `.template/state.toml` or `.template/overrides.toml` from the tag. A change
+that rule TC-1 would reject is refused, not made.
 """
 import hashlib
 import os
@@ -102,18 +103,23 @@ def _codeowners(tree):
     return f"* @{login}\n".encode(), None
 
 
-def _is_new_seeded(path, local_manifest, base_paths):
-    """A seeded path of the tag that the project lacks is added when its manifest has no seeded pattern for it, or lists it by
-    its exact name while the recorded template commit (`base_paths`, None when unknown) did not have the file."""
+def _is_new_seeded(path, local_manifest, ever_had):
+    """Whether a seeded path of the tag that the project lacks is new to it: "yes", "no", or "unknown" (the history is incomplete).
+    It is new when the project's manifest has no seeded pattern for it, or lists it by its exact name and no commit of the project
+    ever changed it, so the project never had it (a manifest can name a file before a release ships it). A file that the project
+    had and deleted is the project's choice, and a file inside a seeded directory that the project has is never added."""
     if local_manifest.classify(path) != ["seeded"]:
-        return True
-    return base_paths is not None and path in local_manifest.classes.get("seeded", ()) and path not in base_paths
+        return "yes"
+    if path not in local_manifest.classes.get("seeded", ()):
+        return "no"
+    had = ever_had(path)
+    return "unknown" if had is None else "no" if had else "yes"
 
 
-def build(tree, state, entries, local_manifest, release, base_paths=None):
+def build(tree, state, entries, local_manifest, release, ever_had=lambda path: None):
     """The Plan for syncing the project in `tree` (recorded `state`, `entries` of overrides.toml, `local_manifest` of the project) to
-    `release` (a source.Release). `base_paths` is the set of paths of the template commit recorded in `state`, None when it is not
-    known. Raises Refused."""
+    `release` (a source.Release). `ever_had(path)` says whether the project's history ever held a path (True, False, or None when the
+    history cannot say). Raises Refused."""
     target = release.manifest
     classes, bad_class, bad_type = {}, {"none": [], "many": []}, []
     for path, (mode, kind, _) in release.entries.items():
@@ -196,7 +202,13 @@ def build(tree, state, entries, local_manifest, release, base_paths=None):
             removals.append(path)
 
     for path in seeded_target:
-        if path in (STATE, OVERRIDES) or _local(tree, path) is not None or not _is_new_seeded(path, local_manifest, base_paths):
+        if path in (STATE, OVERRIDES) or _local(tree, path) is not None:
+            continue
+        new = _is_new_seeded(path, local_manifest, ever_had)
+        if new == "unknown":
+            notes.append(f"{path} is named as seeded but is missing; the history of the project is incomplete (a shallow clone), so it "
+                         "cannot be told from a file the project deleted, and it was not added")
+        if new != "yes":
             continue
         data = blobs[path]
         if path == CODEOWNERS:

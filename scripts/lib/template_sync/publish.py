@@ -52,6 +52,14 @@ class Repo:
     def text(self, *args, ok=(0,)):
         return self.git(*args, ok=ok)[1].strip()
 
+    def ever_had(self, path):
+        """True when a commit of any ref of the project changed `path`, False when none did, None when the history cannot say: in a
+        shallow clone the absence of a path proves nothing. Used to tell a seeded file that the project deleted from one that it never
+        had."""
+        if self.text("log", "--all", "--format=%H", "-n", "1", "--", path):
+            return True
+        return None if self.text("rev-parse", "--is-shallow-repository") == "true" else False
+
     # ---- preconditions
     def check_work_tree(self):
         status, out = self.git("rev-parse", "--show-toplevel", ok=(0, 128))

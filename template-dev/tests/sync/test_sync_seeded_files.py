@@ -23,6 +23,7 @@ THREE = (".github/dependabot.yml", ".github/CODEOWNERS", "SECURITY.md")
 TEMPLATE_LINE = b"* @template-approver\n"  # what B ships: the approver of the template, not of any project
 SYNC_FILES = {".template/state.toml", ".template/manifest.toml"}  # every sync writes both: the manifest carries the version
 PROJECT_LINE = b"* @example-lead\n"  # approver_login of the second fixture configuration
+PREVIOUS = Path(__file__).resolve().parent / "previous"
 _cache = {}
 
 
@@ -73,10 +74,18 @@ class Case(unittest.TestCase):
         shutil.copytree(root / syncfx.SOURCE / ".git", self.remote / ".git", symlinks=True)
         self.tree = self.tmp / "project"
 
-    def generate(self, tag="v1.0.0", commit="A", old_project=True):
+    def generate(self, tag="v1.0.0", commit="A", old_project=True, previous_sync=False):
         """The project: generated from `tag`; `old_project` removes the CODEOWNERS that this checkout's initialize-project writes, as a
         project generated before it did that has none."""
         syncfx.archive(self.remote, tag, self.tree)
+        if previous_sync:
+            # the project's own sync script is the one from before the seeded files; init then records its hashes as the owned files
+            for source in sorted(PREVIOUS.rglob("*.fixture")):
+                target = self.tree / "scripts" / ("template-sync" if source.parent == PREVIOUS else f"lib/template_sync/{source.name}")
+                target = target.with_suffix("") if target.suffix == ".fixture" else target
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+                target.chmod(0o755 if target.name == "template-sync" else 0o644)
         args = ["--template-commit", self.shas[commit]] if commit else []
         done = base.run_init(self.tree, syncfx.CONFIG, *args)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -202,13 +211,96 @@ class FilesTheProjectRemovedAreNotAddedBack(Case):
         self.assertNotIn("SECURITY.md", done.stdout)
 
 
-class WhenTheBaseIsUnknownOrTheApproverIsNot(Case):
-    def test_without_a_recorded_commit_nothing_is_added_for_a_path_the_manifest_already_names(self):
-        # The sync cannot tell a deleted file from one that was never shipped; it keeps the project's choice.
-        self.generate(commit=None)
+class ProjectWithThePreviousSyncCode(Case):
+    """A project generated before this change runs its own copy of the sync script, which is the previous one (`previous/`). That code
+    skips every path that the project's manifest already classes seeded, so the first sync cannot add the three files; it cannot be
+    changed after the fact. What can be shown: what the first sync leaves, what the next sync does with the new code, and the way
+    that avoids the gap (the files added by hand before the first sync)."""
+
+    def merge(self, branch):
+        git(self.tree, "checkout", "-q", "main")
+        git(self.tree, "merge", "-q", "--ff-only", branch)
+
+    def checks(self):
+        """{check id: (exit status, output)} of the two checks of the project's own copy."""
+        out = {}
+        for check in ("codeowners", "dependabot-config"):
+            done = subprocess.run(["bash", str(self.tree / "scripts" / "checks" / f"{check}.sh")], input=".github/CODEOWNERS\n.github/dependabot.yml\n",
+                                  cwd=self.tree, capture_output=True, text=True, env=syncfx.env())
+            out[check] = (done.returncode, done.stdout + done.stderr)
+        return out
+
+    def test_the_previous_code_is_what_it_claims_to_be(self):
+        self.generate(previous_sync=True)
+        self.assertIn('local_manifest.classify(path) == ["seeded"]', read(self.tree, "scripts/lib/template_sync/plan.py").decode())
+        self.assertNotIn("ever_had", read(self.tree, "scripts/lib/template_sync/plan.py").decode())
+
+    def test_the_first_sync_adds_none_of_the_three_files_and_the_new_checks_then_fail_with_missing(self):
+        self.generate(previous_sync=True)
         done = self.run_sync("v1.1.0")
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
         self.assertFalse(any((self.tree / rel).exists() for rel in THREE))
+        # the sync brought the new sync code and the new checks (owned files) ...
+        tag_tree = syncfx.archive(self.remote, "v1.1.0", self.tmp / "b-tree")
+        self.assertEqual(read(self.tree, "scripts/lib/template_sync/plan.py"), read(tag_tree, "scripts/lib/template_sync/plan.py"))
+        self.assertTrue((self.tree / "scripts/checks/codeowners.sh").is_file())
+        # ... and the checks find the files missing, in the project's own PR and in the sync PR
+        for check, (status, output) in self.checks().items():
+            self.assertEqual(status, 1, check)
+            self.assertIn("missing", output, check)
+
+    def test_the_next_sync_with_the_new_code_adds_them_once_and_the_checks_pass(self):
+        self.generate(previous_sync=True)
+        self.assertEqual(self.run_sync("v1.1.0").returncode, 0)
+        self.merge("template-sync/v1.1.0")
+        before = git(self.tree, "rev-parse", "HEAD").strip()
+        done = self.run_sync("v1.2.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual(read(self.tree, THREE[1]), PROJECT_LINE)
+        for rel in (THREE[0], THREE[2]):
+            self.assertTrue((self.tree / rel).is_file(), rel)
+        for check, (status, output) in self.checks().items():
+            self.assertEqual((status, output), (0, ""), check)
+        names = set(git(self.tree, "diff", "--name-only", before, "HEAD").splitlines())
+        self.assertTrue({*THREE} <= names)
+
+    def test_files_added_by_hand_before_the_first_sync_are_kept_and_the_checks_pass(self):
+        self.generate(previous_sync=True)
+        tag_tree = syncfx.archive(self.remote, "v1.1.0", self.tmp / "b-tree")
+        for rel in (THREE[0], THREE[2]):
+            write(self.tree, rel, read(tag_tree, rel))
+        write(self.tree, THREE[1], PROJECT_LINE)
+        by_hand = syncfx.commit(self.tree, "the three files by hand")
+        done = self.run_sync("v1.1.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        for rel in THREE:
+            self.assertNotIn(rel, done.stdout)
+        self.assertEqual(set(git(self.tree, "diff", "--name-only", by_hand, "HEAD").splitlines()) & set(THREE), set())
+        for check, (status, output) in self.checks().items():
+            self.assertEqual((status, output), (0, ""), check)
+
+
+class WhenTheHistoryOrTheApproverIsUnclear(Case):
+    def test_the_recorded_commit_does_not_matter_only_the_history_of_the_project_does(self):
+        self.generate(commit=None)
+        done = self.run_sync("v1.1.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertTrue(all((self.tree / rel).is_file() for rel in THREE))
+
+    def test_in_a_shallow_clone_a_missing_file_is_not_added_and_the_plan_says_why(self):
+        # a shallow clone cannot tell a file that the project deleted from one that it never had
+        self.generate()
+        write(self.tree, "docs/PROJECT.md", read(self.tree, "docs/PROJECT.md") + b"\nA later commit.\n")
+        syncfx.commit(self.tree, "a second commit")
+        shallow = self.tmp / "shallow"
+        git(self.tmp, "clone", "-q", "--depth", "1", "--no-local", str(self.tree), str(shallow))
+        self.assertEqual(git(shallow, "rev-parse", "--is-shallow-repository").strip(), "true")
+        self.tree = shallow
+        done = self.run_sync("v1.1.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertFalse(any((shallow / rel).exists() for rel in THREE))
+        for rel in THREE:
+            self.assertIn(f"Note: {rel} is named as seeded but is missing; the history of the project is incomplete", done.stdout)
 
     def test_a_configuration_without_a_valid_approver_adds_the_other_two_and_says_why(self):
         self.generate()
