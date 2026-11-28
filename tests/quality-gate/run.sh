@@ -1282,22 +1282,24 @@ test_new_cr() {
     newcr "$counter" forms
     rc_is "new-cr: the form '$form' is filled in" 0
     kept=$(grep -F 'Form:' "$repo/docs/cr/${CRP}$counter/impact-analysis.md" || true)
-    if [[ $kept == "Form: ${want//N/$counter}" ]]; then ok "new-cr: '$form' becomes '${want//N/$counter}'"; else fail "new-cr: '$form' becomes '${want//N/$counter}'" "$kept"; fi
+    if [[ $kept == "Form: ${want//@N@/$counter}" ]]; then ok "new-cr: '$form' becomes '${want//@N@/$counter}'"; else fail "new-cr: '$form' becomes '${want//@N@/$counter}'" "$kept"; fi
   done <<FORMS
-**${CRP}<n>**|**${CRP}N**
-"${CRP}<n>"|"${CRP}N"
-'${CRP}<n>'|'${CRP}N'
-_${CRP}<n>_|_${CRP}N_
-~~${CRP}<n>~~|~~${CRP}N~~
-docs/cr/${CRP}<n>/design.md|docs/cr/${CRP}N/design.md
-(${CRP}<n>, #<n>)|(${CRP}N, #N)
-**#<n>**|**#N**
-_#<n>_|_#N_
-"#<n>"|"#N"
-a,#<n>|a,#N
+**${CRP}<n>**|**${CRP}@N@**
+"${CRP}<n>"|"${CRP}@N@"
+'${CRP}<n>'|'${CRP}@N@'
+_${CRP}<n>_|_${CRP}@N@_
+~~${CRP}<n>~~|~~${CRP}@N@~~
+docs/cr/${CRP}<n>/design.md|docs/cr/${CRP}@N@/design.md
+(${CRP}<n>, #<n>)|(${CRP}@N@, #@N@)
+**#<n>**|**#@N@**
+_#<n>_|_#@N@_
+"#<n>"|"#@N@"
+a,#<n>|a,#@N@
+cr/${CRP}<n>/README.md|cr/${CRP}@N@/README.md
+docs/cr/${CRP}<n>|docs/cr/${CRP}@N@
 FORMS
   before_forms=$(tree)
-  for form in "other-repo/${CRP}<n>" "other-repo:${CRP}<n>" "see x/y/${CRP}<n>/design.md" "(${CRP}<n><slug>)" "#<n>x" "${CRP}<n>x"; do
+  for form in "other-repo/${CRP}<n>" "other-repo:${CRP}<n>" "see x/y/${CRP}<n>/design.md" "other-repo/docs/cr/${CRP}<n>/x.md" "other-repo/cr/${CRP}<n>" "/docs/cr/${CRP}<n>" "issue-#<n>" "x.#<n>" "repo#<n>" "a/b/c#<n>" "(${CRP}<n><slug>)" "#<n>x" "${CRP}<n>x"; do
     line_with "Form: $form"
     newcr 90 refused
     rc_is "new-cr: the form '$form' is refused" 1
@@ -1308,7 +1310,7 @@ FORMS
   newcr --dry-run 91 refused
   rc_is "new-cr --dry-run refuses a placeholder that is left" 1
   # the kept forms stay accepted, also with a placeholder owner and repository name
-  line_with "Form: ${ADP}<n>, other-repo:${ADP}<n>, <owner>/<repo>#<n>, other-owner/other-repo#<n>, <repo>:${ADP}<n>"
+  line_with "Form: ${ADP}<n>, other-repo:${ADP}<n>, <owner>/<repo>#<n>, other-owner/other-repo#<n>, other-owner/<repo>#<n>, <repo>:${ADP}<n>"
   newcr 92 kept-forms
   rc_is "new-cr: ${ADP}<n>, <repo>:${ADP}<n>, and <owner>/<repo>#<n> are still accepted" 0
   cp "$ROOT/docs/cr/_template/impact-analysis.md" "$skel/impact-analysis.md"

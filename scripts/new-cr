@@ -35,17 +35,29 @@ NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 MAX_SLUG = 40
 MAX_BYTES = 65536
-# The only places where `<n>` is the issue number: `CR-<n>` (also in the branch names `design/CR-<n>-<slug>` and in a path
-# `.../cr/CR-<n>/`) and `#<n>`. An `<n>` that belongs to another record (`ADR-<n>`, `<repo>:ADR-<n>`, `<owner>/<repo>#<n>`) is kept as it
-# is: both forms must stand alone (start of the text, whitespace, a pipe, a bracket, a parenthesis, a quote, a backtick, a Markdown
-# emphasis mark, `~`, or a comma before them; or the branch and path prefix before `CR-<n>`). A `/` or `:` is deliberately not a
-# leading character: `<repo>/CR-<n>` and `<repo>:CR-<n>` name a record of another repository.
+# The only places where `<n>` is the issue number: `CR-<n>` (also in the branch names `design/CR-<n>-<slug>`, and in a path of this
+# repository that starts at a word boundary: `cr/CR-<n>`, `docs/cr/CR-<n>`, or `<record root>cr/CR-<n>`) and `#<n>`. An `<n>` that belongs to
+# another record (`ADR-<n>`, `<repo>:ADR-<n>`, `<owner>/<repo>#<n>`) is kept as it is. Both forms must stand alone: start of the text,
+# whitespace, a pipe, a bracket, a parenthesis, a quote, a backtick, a Markdown emphasis mark, `~`, or a comma before them. A `/` or `:` is
+# deliberately not a leading character, and a path is not accepted after another path segment: `<repo>/CR-<n>`, `<repo>:CR-<n>` and
+# `<repo>/docs/cr/CR-<n>` name a record of another repository.
 LEAD = r"\s|(\[`*_\"'~,"
-ISSUE_NUMBER = re.compile(
-    rf"(?:(?<![^{LEAD}])|(?<=design/)|(?<=impl/)|(?<=/cr/))CR-<n>(?![^\W_]|<)|(?<![^{LEAD}])#<n>(?![^\W_])")
-# What is left after the replacement must not look like an issue number that was missed: any `CR-<n>`, and a `#<n>` that is not the
-# tail of `<owner>/<repo>#<n>` (a name character or `>` before it). Such a text is refused, never written with a placeholder in it.
-LEFTOVER = re.compile(r"CR-<n>|(?<![\w.>-])#<n>")
+# A qualified reference to an issue or pull request of another repository: `<owner>/<repo>#<n>` (a name, or the literal `<owner>` and
+# `<repo>`). It is matched first, left to right, so what the filler keeps and what the guard accepts is the same text.
+QUALIFIED = r"(?<![\w.<>/-])(?:[\w.-]+|<[\w.-]+>)/(?:[\w.-]+|<[\w.-]+>)#<n>"
+QUALIFIED_TAIL = re.compile(QUALIFIED)
+# What is left after the replacement must not look like an issue number that was missed: any `CR-<n>`, and any `#<n>` that is not the tail
+# of a qualified reference. Such a text is refused, never written with a placeholder in it.
+LEFTOVER = re.compile(r"CR-<n>|#<n>")
+
+
+def issue_number_pattern(record_root):
+    """The pattern for the places where `<n>` is the issue number; `record_root` is the root of this run (`docs/`)."""
+    roots = "|".join(re.escape(root) for root in sorted({"", "docs/", record_root}, key=len, reverse=True))
+    return re.compile(
+        rf"(?P<keep>{QUALIFIED})"
+        rf"|(?:(?<![^{LEAD}])(?:{roots})cr/|(?<![^{LEAD}])|(?<=design/)|(?<=impl/))CR-<n>(?![^\W_]|<)"
+        rf"|(?<![^{LEAD}])#<n>(?![^\W_])")
 MAX_LEFTOVER_REPORTED = 5
 
 
@@ -59,9 +71,10 @@ def real_directory(path):
     return path.is_dir() and not path.is_symlink()
 
 
-def fill(body, number, slug):
+def fill(body, number, slug, record_root):
     """The skeleton text with the issue number and the slug filled in, and every other `<n>` left alone."""
-    body = ISSUE_NUMBER.sub(lambda match: match.group(0).replace("<n>", number), body)
+    body = issue_number_pattern(record_root).sub(
+        lambda match: match.group(0) if match.group("keep") else match.group(0).replace("<n>", number), body)
     return body.replace("<slug>", slug)
 
 
@@ -70,7 +83,7 @@ def unfilled(rendered):
     found = []
     for name, body in rendered.items():
         for number, line in enumerate(body.split("\n"), 1):
-            if LEFTOVER.search(line):
+            if LEFTOVER.search(QUALIFIED_TAIL.sub("", line)):
                 found.append(f"docs/cr/_template/{name}:{number}")
     return found
 
@@ -175,7 +188,7 @@ def main(argv=None):
     if os.path.commonpath([root.resolve(), (root / record_root).resolve()]) != str(root.resolve()):
         return refuse("the record root leaves the repository; nothing was written")
 
-    rendered = {name: fill(body, args.number, args.slug) for name, body in bodies.items()}
+    rendered = {name: fill(body, args.number, args.slug, record_root) for name, body in bodies.items()}
     left = unfilled(rendered)
     if left:
         more = f" (and {len(left) - MAX_LEFTOVER_REPORTED} more)" if len(left) > MAX_LEFTOVER_REPORTED else ""
