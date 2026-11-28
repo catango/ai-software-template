@@ -3,8 +3,8 @@
 # of them; nothing is merged automatically.
 #
 # Seeded: written once by scripts/initialize-project, then owned by the project. Add an entry for each package ecosystem the
-# project uses (for example `pip` with the directory of its requirements file). Keep the github-actions entry, and never set
-# `open-pull-requests-limit: 0`: the gate check `dependabot-config` rejects both.
+# project uses (for example `pip` with the directory of its requirements file). The gate check `dependabot-config` rejects a file with
+# no github-actions entry for `/`, an entry with `open-pull-requests-limit: 0`, and an `ignore` rule that switches every update off.
 version: 2
 updates:
   # SHA-pinned Actions: Dependabot rewrites the commit SHA and the trailing version comment together.

@@ -4,7 +4,7 @@
 # class: generic
 # Dependabot version updates: .github/dependabot.yml exists, has an update entry for the github-actions ecosystem that covers the
 # directory / (`directory: /` or `directories` listing it), and no entry sets open-pull-requests-limit to 0 or ignores every dependency
-# (that would switch the updates off while the file looks present). It cannot see that Dependabot does not update container digests or the checksums of the toolchain manifest.
+# and every version (that would switch the updates off while the file looks present). It cannot see that Dependabot does not update container digests or the checksums of the toolchain manifest.
 # The file is read from the working tree; the check takes no policy input from the configuration.
 set -euo pipefail
 # shellcheck source=../lib/gate-lib.sh source-path=SCRIPTDIR
@@ -45,11 +45,20 @@ while IFS= read -r line; do
   found=1
 done < <(yq '(.updates // []) | select(tag == "!!seq") | .[] | select(tag == "!!map") | .["open-pull-requests-limit"] | select(. != null and (. | tostring) == "0") | line' "$file" 2>/dev/null || true)
 
-# An ignore rule for every dependency (`dependency-name: "*"`) with no `update-types` and no `versions` switches the updates of that
-# entry off in the same way (the name is matched as text: `==` in yq would read the star as a wildcard). A rule that skips only some update types (major versions, say) is allowed.
+# An ignore rule for every dependency (`dependency-name: "*"`) switches the updates of that entry off when it has neither `update-types`
+# nor `versions`, when its `update-types` hold all three semver kinds (major, minor and patch), or when its `versions` hold a catch-all
+# entry (`*`, `>= 0`, `>=0`, `>= 0.0.0`). A rule that skips only some update types, or particular versions, is allowed. The name and the
+# versions are matched as text: `==` in yq would read a star as a wildcard.
 while IFS= read -r line; do
   [[ $line =~ ^[0-9]+$ ]] || continue
   printf '%s:%s: an ignore rule covers every dependency and every version (version updates are switched off)\n' "$file" "$line"
   found=1
-done < <(yq '(.updates // []) | select(tag == "!!seq") | .[] | select(tag == "!!map") | (.ignore // []) | select(tag == "!!seq") | .[] | select(tag == "!!map") | select((.["dependency-name"] | tag == "!!str") and (.["dependency-name"] | test("^[*]$")) and .["update-types"] == null and .versions == null) | line' "$file" 2>/dev/null || true)
+done < <(yq '(.updates // []) | select(tag == "!!seq") | .[] | select(tag == "!!map") | (.ignore // []) | select(tag == "!!seq") | .[] | select(tag == "!!map")
+  | select((.["dependency-name"] | tag == "!!str") and (.["dependency-name"] | test("^[*]$")))
+  | select(
+      (.["update-types"] == null and .versions == null)
+      or (([(.["update-types"] // []) | select(tag == "!!seq") | .[] | select(. == "version-update:semver-major" or . == "version-update:semver-minor" or . == "version-update:semver-patch")] | unique | length) == 3)
+      or (([(.versions // []) | select(tag == "!!seq") | .[] | select(tag == "!!str") | select(test("^([*]|>= ?0([.]0){0,2})$"))] | length) > 0)
+    )
+  | line' "$file" 2>/dev/null || true)
 exit "$found"
