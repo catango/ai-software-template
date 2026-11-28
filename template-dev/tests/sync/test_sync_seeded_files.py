@@ -85,6 +85,10 @@ class Case(unittest.TestCase):
         git(self.tree, "init", "-q", "-b", "main")
         self.before = syncfx.commit(self.tree, "initial")
 
+    def reset_project(self):
+        shutil.rmtree(self.tree, ignore_errors=True)
+        (self.remotes / "created-pr.json").unlink(missing_ok=True)
+
     def run_sync(self, *args):
         command = [sys.executable, "-B", str(self.tree / "scripts" / "template-sync"), *args, "--fixture", str(self.remotes)]
         return subprocess.run(command, cwd=self.tree, capture_output=True, text=True, env=syncfx.env())
@@ -216,6 +220,35 @@ class WhenTheBaseIsUnknownOrTheApproverIsNot(Case):
         self.assertFalse((self.tree / THREE[1]).exists())
         self.assertTrue((self.tree / THREE[0]).is_file() and (self.tree / THREE[2]).is_file())
         self.assertIn("Note: .github/CODEOWNERS is new in the tag but was not added", done.stdout)
+        self.assertIn("approver_login is not a valid account name", done.stdout)
+
+    def test_a_malformed_key_next_to_a_valid_login_does_not_stop_codeowners(self):
+        # only approver_login is read: a bad approver_id or machine_login is the business of other checks
+        self.generate()
+        text = read(self.tree, "config/project.yaml").decode()
+        self.assertIn("approver_id: 2000002", text)
+        write(self.tree, "config/project.yaml", text.replace("approver_id: 2000002", "approver_id: not-a-number"))
+        syncfx.commit(self.tree, "malformed approver id")
+        done = self.run_sync("v1.1.0")
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual(read(self.tree, THREE[1]), PROJECT_LINE)
+        self.assertNotIn("Note:", done.stdout)
+
+    def test_the_note_names_what_is_wrong_with_the_configuration(self):
+        for name, change, cause in (
+            ("no approver", lambda t: t.replace('  approver_login: "example-lead"\n', ""), "approver_login is missing or repeated"),
+            ("no github block", lambda t: t.replace("github:\n", "forge:\n"), "the github block is missing or repeated"),
+            ("trailing hyphen", lambda t: t.replace('"example-lead"', '"example-lead-"'), "approver_login is not a valid account name"),
+        ):
+            with self.subTest(name):
+                self.reset_project()
+                self.generate()
+                write(self.tree, "config/project.yaml", change(read(self.tree, "config/project.yaml").decode()))
+                syncfx.commit(self.tree, "configuration")
+                done = self.run_sync("v1.1.0")
+                self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+                self.assertFalse((self.tree / THREE[1]).exists())
+                self.assertIn(cause, done.stdout)
 
 
 if __name__ == "__main__":

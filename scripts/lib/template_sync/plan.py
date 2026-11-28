@@ -16,9 +16,6 @@ import stat
 from collections import namedtuple
 from pathlib import Path
 
-from cr_tools.identity import read_identities
-from pr_contract.errors import ConfigError
-
 from . import fsops, settings, state as state_module, uses_drift
 from .errors import Refused
 
@@ -61,18 +58,48 @@ def _local(tree, path):
     return target.read_bytes(), bool(info.st_mode & 0o111)
 
 
+_GITHUB_BLOCK = re.compile(r"github:(?: +#.*)?")
+_APPROVER_KEY = re.compile(r" +approver_login:(?: +(?P<rest>.*))?")
+_APPROVER_VALUE = re.compile(r"(?P<q>[\"']?)(?P<v>[A-Za-z0-9][A-Za-z0-9-]*)(?P=q)(?: +#.*)?")
+
+
+def _approver_login(text):
+    """(login, None) from the `github:` block of the configuration text, or (None, cause). Only `approver_login` is read: another key
+    of the block that is malformed does not matter here. The login has the form of the gate check `codeowners`."""
+    lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
+    starts = [number for number, line in enumerate(lines) if _GITHUB_BLOCK.fullmatch(line)]
+    if len(starts) != 1:
+        return None, "the github block is missing or repeated"
+    found = []
+    for line in lines[starts[0] + 1:]:
+        if line.strip(" ") == "" or line.lstrip(" ").startswith("#"):
+            continue
+        if line[0] != " ":
+            break
+        match = _APPROVER_KEY.fullmatch(line)
+        if match is not None:
+            found.append(match.group("rest") or "")
+    if len(found) != 1:
+        return None, "approver_login is missing or repeated"
+    value = _APPROVER_VALUE.fullmatch(found[0])
+    if value is None or not CODEOWNERS_LOGIN.fullmatch(value.group("v")):
+        return None, "approver_login is not a valid account name"
+    return value.group("v"), None
+
+
 def _codeowners(tree):
-    """The bytes of the one CODEOWNERS line for the approver of the project's configuration, or None when it names no valid one."""
+    """(the bytes of the one CODEOWNERS line for the approver of the project's configuration, None) or (None, the cause)."""
     local = _local(tree, PROJECT_CONFIG)
     if local is None:
-        return None
+        return None, f"{PROJECT_CONFIG} is missing"
     try:
-        login = read_identities(local[0].decode("utf-8")).approver_login
-    except (ConfigError, UnicodeDecodeError):
-        return None
-    if not CODEOWNERS_LOGIN.fullmatch(login):
-        return None
-    return f"* @{login}\n".encode()
+        text = local[0].decode("utf-8")
+    except UnicodeDecodeError:
+        return None, f"{PROJECT_CONFIG} is not text"
+    login, cause = _approver_login(text)
+    if login is None:
+        return None, cause
+    return f"* @{login}\n".encode(), None
 
 
 def _is_new_seeded(path, local_manifest, base_paths):
@@ -173,9 +200,9 @@ def build(tree, state, entries, local_manifest, release, base_paths=None):
             continue
         data = blobs[path]
         if path == CODEOWNERS:
-            data = _codeowners(tree)
+            data, cause = _codeowners(tree)
             if data is None:
-                notes.append(f"{path} is new in the tag but was not added: {PROJECT_CONFIG} has no valid approver_login to write it from")
+                notes.append(f"{path} is new in the tag but was not added: it is written from {PROJECT_CONFIG}, and {cause}")
                 continue
         writes[path] = (data, release.entries[path][0] == "100755")
         changes.append(Change(path, "seeded"))
