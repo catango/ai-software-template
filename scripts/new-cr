@@ -88,6 +88,11 @@ def unfilled(rendered):
     return found
 
 
+def by_hand(leftovers, base):
+    """The part of a message that names what the cleanup could not remove (paths relative to `base`)."""
+    return f"remove {', '.join(os.path.relpath(path, base) for path in leftovers)} by hand"
+
+
 def write_all(relative, target, rendered):
     """Write the files into a new sibling directory and rename it to `target`, so the target is never half written.
 
@@ -126,6 +131,9 @@ def write_all(relative, target, rendered):
                     leftovers.append(directory)
         if isinstance(error, OSError):
             return error, leftovers
+        if leftovers:  # an interrupt: the exception goes on, but what is left is still named
+            base = target.parents[relative.count("/")]
+            print(f"new-cr: interrupted; the cleanup failed too: {by_hand(leftovers, base)}", file=sys.stderr)
         raise
 
 
@@ -201,8 +209,7 @@ def main(argv=None):
         if failed:
             error, leftovers = failed
             if leftovers:
-                names = ", ".join(os.path.relpath(path, root) for path in leftovers)
-                return refuse(f"write failed: {error}; the cleanup failed too: remove {names} by hand")
+                return refuse(f"write failed: {error}; the cleanup failed too: {by_hand(leftovers, root)}")
             return refuse(f"write failed: {error}; nothing was left behind")
     for name in FILES:
         print(f"  {'would write' if args.dry_run else 'wrote'} {relative}/{name}")

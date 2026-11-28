@@ -1316,11 +1316,11 @@ FORMS
   cp "$ROOT/docs/cr/_template/impact-analysis.md" "$skel/impact-analysis.md"
 
   # a write error part way leaves nothing behind (never what existed before), and the next run succeeds
-  newcr_failing() { # newcr_failing N SLUG K [rmtree|rmdir]: scripts/new-cr with the K-th file write failing (disk full), and optionally the cleanup failing too
+  newcr_failing() { # newcr_failing N SLUG K [rmtree|rmdir] [interrupt]: scripts/new-cr with the K-th file write failing (disk full), and optionally the cleanup failing too
     RC=0
-    OUT=$(cd "$repo" && python3 -I -B - "$1" "$2" "$3" "${4:-}" 2>&1 <<'PY'
+    OUT=$(cd "$repo" && python3 -I -B - "$1" "$2" "$3" "${4:-}" "${5:-}" 2>&1 <<'PY'
 import builtins, errno, importlib.machinery, importlib.util, pathlib, sys
-number, slug, nth, cleanup = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+number, slug, nth, cleanup, kind = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 loader = importlib.machinery.SourceFileLoader("new_cr", "scripts/new-cr")
 module = importlib.util.module_from_spec(importlib.util.spec_from_loader("new_cr", loader))
 loader.exec_module(module)
@@ -1329,6 +1329,8 @@ def failing(path, mode="r", *args, **kwargs):
     if "x" in mode:
         count[0] += 1
         if count[0] == nth:
+            if kind == "interrupt":
+                raise KeyboardInterrupt
             raise OSError(errno.ENOSPC, "No space left on device")
     return real(path, mode, *args, **kwargs)
 builtins.open = failing
@@ -1361,6 +1363,14 @@ PY
   if [[ $OUT != *"nothing was left behind"* ]]; then ok "new-cr: a failed cleanup does not claim that nothing was left behind"; else fail "new-cr: a failed cleanup does not claim that nothing was left behind" "$OUT"; fi
   if [[ -n $(find "$repo/docs/cr" -maxdepth 1 -name ".${CRP}43.new-*") ]]; then ok "new-cr: the leftover named in the message is there"; else fail "new-cr: the leftover named in the message is there"; fi
   find "$repo/docs/cr" -maxdepth 1 -name ".${CRP}43.new-*" -exec rm -rf {} +
+  # an interrupt (Ctrl-C) cleans up too, and names what it could not remove before the exception goes on
+  before=$(tree)
+  newcr_failing 45 interrupted 3 "" interrupt
+  if [[ $RC -ne 0 && $OUT == *KeyboardInterrupt* && $OUT != *"by hand"* && $before == "$(tree)" ]]; then ok "new-cr: an interrupt removes the temporary directory and says nothing about leftovers"; else fail "new-cr: an interrupt removes the temporary directory and says nothing about leftovers" "$OUT"; fi
+  newcr_failing 46 interrupted-stuck 3 rmtree interrupt
+  out_has "new-cr: an interrupt whose cleanup fails names the temporary directory" "remove docs/cr/.${CRP}46.new-"
+  if [[ $RC -ne 0 && $OUT == *KeyboardInterrupt* ]]; then ok "new-cr: the interrupt still ends the run"; else fail "new-cr: the interrupt still ends the run" "$OUT"; fi
+  find "$repo/docs/cr" -maxdepth 1 -name ".${CRP}46.new-*" -exec rm -rf {} +
   printf 'schema_version: 1\nworkflow:\n  docs_roots:\n    - "fresh/"\n' >"$repo/config/project.yaml"
   before=$(tree)
   newcr_failing 44 stuck-parent 3 rmdir
