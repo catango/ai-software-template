@@ -97,16 +97,21 @@ No design decision changes.
 
 1. **`new-cr` refuses a placeholder it did not fill in (important).** The first follow-up filled in `CR-<n>` and `#<n>` only when they
    stood alone, so `**CR-<n>**`, `"CR-<n>"`, `_CR-<n>_`, `docs/cr/CR-<n>/design.md`, and `**#<n>**` kept their `<n>` and the run exited 0.
-   Two changes. The common Markdown forms are now filled in: a quote, `*`, `_`, `~`, or a comma may come before either form, and `/cr/` before
-   `CR-<n>` (a trailing `_` is allowed). And after the replacement the script refuses (exit 1, `--dry-run` too) when a `CR-<n>` is left, or a
-   `#<n>` that is not the tail of `<owner>/<repo>#<n>`. The message names the file and line, and nothing is created, so no temporary
-   directory is left. `ADR-<n>`, `<repo>:ADR-<n>`, and `<owner>/<repo>#<n>` still keep their `<n>`. `/` and `:` are deliberately not leading
-   characters: `<repo>/CR-<n>` and `<repo>:CR-<n>` name a record of another repository, so they are refused rather than filled in.
+   Two changes. The common Markdown forms are now filled in: a quote, `*`, `_`, `~`, or a comma may come before either form (a trailing `_`
+   is allowed), and a path of this repository may come before `CR-<n>` when it starts at a word boundary and is `cr/`, `docs/cr/`, or
+   `<record root>cr/`. And after the replacement the script refuses (exit 1, `--dry-run` too) when a `CR-<n>` is left, or a `#<n>` that is
+   not the tail of a qualified `<owner>/<repo>#<n>` (names, or the literal `<owner>` and `<repo>`). The message names the file and line, and
+   nothing is created, so no temporary directory is left. `ADR-<n>`, `<repo>:ADR-<n>`, and `<owner>/<repo>#<n>` still keep their `<n>`.
+   `/` and `:` are deliberately not leading characters, and a path after another path segment is not accepted: `<repo>/CR-<n>`,
+   `<repo>:CR-<n>`, `other-repo/cr/CR-<n>`, and `other-repo/docs/cr/CR-<n>/x.md` name a record of another repository, so they are refused
+   rather than filled in. The filler skips a qualified reference and the guard strips it, with one pattern for both, so what the filler
+   leaves the guard either keeps as a qualified form or refuses (`issue-#<n>`, `x.#<n>`, `repo#<n>` are refused).
 2. **The "no `<n>` left" test covers all five files.** It skipped `impact-analysis.md`. It now runs on the unmodified skeleton, after the
    deliberate `ADR-<n>` line has been removed again.
 3. **A failed cleanup is reported.** `new-cr` printed "nothing was left behind" even when removing the temporary directory (or a directory the
    run had made) failed. It now collects what it could not remove, and the refusal names those paths and says to remove them by hand.
-   Tested with an injected failure of the recursive removal and of the directory removal.
+   Tested with an injected failure of the recursive removal and of the directory removal. An interrupt (`KeyboardInterrupt`) also cleans up,
+   and when that cleanup fails it prints the same "remove ... by hand" line to stderr before the exception goes on; tested the same way.
 4. **A leftover `.CR-<n>.new-<pid>` directory is explained.** A killed `new-cr` leaves its hidden temporary directory under `cr/`.
    `cr-layout` stays a finding for it (the directory is not a change request) but says that it comes from an interrupted `new-cr` run and can
    be removed. Only a name that is exactly `.CR-<n>.new-<digits>` gets that message; any other hidden directory keeps the generic one.
