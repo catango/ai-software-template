@@ -40,8 +40,10 @@ template at the commit that is to be tagged.
   Every line must say `result=pass` and the last line `summary result=pass`.
 - [ ] The lag that a repository of the previous version would see is the one expected: in a generated repository,
       `scripts/template-sync --check` prints a first line that names the new tag.
-- [ ] The release notes exist (the sync PR links to them) and name a MAJOR release with a "sync twice" note when a release needs a new
-      `scripts/template-sync` before the sync can run.
+- [ ] The release notes exist (the sync PR links to them). When a release changes the seeded files, they say that a project generated
+      before it cannot get the new seeded files with its first sync (its own `scripts/template-sync` predates the rule) and repeat the
+      supported routes of `template-dev/docs/template-sync.md` (the files added on the sync branch, or in a change PR before the sync).
+      Syncing twice is not a route.
 - [ ] The tag is created by the approver. The first tag is created after the manifest `version` was set to it; a second tag follows for
       the sync test of the real run.
 
