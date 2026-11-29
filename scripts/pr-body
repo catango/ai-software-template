@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the PR template for one type, unchanged (including the PC-2 marker), to stdout.
+# Prints the PR template of one type, unchanged (including the PC-2 marker), to stdout.
 # Usage: scripts/pr-body design|implementation|change|template-sync|init
 set -euo pipefail
 
