@@ -18,7 +18,7 @@
 schema_version = 1
 
 # Template release. Set when a release tag is created; never edited by sync.
-version = "0.0.0"
+version = "0.1.0"
 
 [classes]
 owned = [
