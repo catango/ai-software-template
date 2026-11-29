@@ -24,7 +24,7 @@ the exact follow-up for `pr-contract.yml`, what is not proven here, and the step
    only differences are local drift, the sync refuses: a sync PR would leave `state.toml` unchanged, which TC-1 rejects ("not updated").
 3. **A new owned path where the project has a file that its manifest does not class owned** (for example a seeded file that the tag
    turns into an owned one) is refused as a whole, because TC-1 rejects a change of a path that is not owned in the base manifest. The
-   fix is a "sync twice" MAJOR release, or the project moves its file first.
+   fix is for the project to move its file first, in a change PR of its own (syncing twice is not a route; see item 5).
 4. **The manifest version of a tag must equal the tag** (`.template/manifest.toml` says "set when a release tag is created"). The sync
    refuses a tag whose manifest names another version. The release checklist has to set it before the approver tags.
 5. **What "new seeded path" means.** A seeded path of the tag is added once when it is absent from the tree **and** either the project's
