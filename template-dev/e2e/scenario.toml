@@ -1,0 +1,151 @@
+# End-to-end scenario of the template (CR-39 design section 15, plan row 10). Template-only: removed by scripts/initialize-project.
+#
+# Data, not code. The operator script of the platform repository reads it from a clone of this repository at a pinned commit; the template's
+# own job `e2e-offline` applies it to a generated tree (template-dev/tests/e2e/). The schema is closed: a table or key that
+# template-dev/docs/e2e.md does not list is refused (loader: template-dev/lib/e2e_scenario.py). It holds no login, id, address, or token:
+# the values of a run come in through the placeholders named in e2e.md.
+
+schema_version = 1
+
+# The throwaway template copy (design 15.5): the pinned commit's tree plus these edits and nothing else.
+[copy]
+first_version = "0.0.1"
+identity_files = [".github/CODEOWNERS", "config/project.yaml"]
+
+[[copy.edit]]
+path = ".template/manifest.toml"
+kind = "replace-line"
+pattern = 'version = ".*"'
+with = 'version = "{version}"'
+
+[[copy.edit]]
+path = ".github/CODEOWNERS"
+kind = "replace-line"
+pattern = '\* @.+'
+with = '* @{approver_login}'
+
+[[copy.edit]]
+path = "config/project.yaml"
+kind = "replace-line"
+pattern = '  owner: ".*"'
+with = '  owner: "{owner}"'
+
+[[copy.edit]]
+path = "config/project.yaml"
+kind = "replace-line"
+pattern = '  approver_login: ".*"'
+with = '  approver_login: "{approver_login}"'
+
+[[copy.edit]]
+path = "config/project.yaml"
+kind = "replace-line"
+pattern = '  approver_id: [0-9]+'
+with = '  approver_id: {approver_id}'
+
+[[copy.edit]]
+path = "config/project.yaml"
+kind = "replace-line"
+pattern = '  machine_login: ".*"'
+with = '  machine_login: "{machine_login}"'
+
+[[copy.edit]]
+path = "config/project.yaml"
+kind = "replace-line"
+pattern = '    - "[^"/]+/[^"/]+"'
+with = '    - "{owner}/design-records"'
+
+# The known violation (design S7): the change PR edits one owned file; the gate check fails it with the message; the override entry clears it.
+[violation]
+branch = "change/e2e-owned-edit"
+path = ".claude/rules/workflows.md"
+add_line = "- A line that the end-to-end scenario adds to an owned file."
+check = "owned-drift"
+expected_message = "{path}:1: owned file changed without an entry in .template/overrides.toml"
+override_reason = "End-to-end scenario: a declared divergence of one owned file."
+override_pr = "#{pr}"
+
+# The second release (design 15.5 step 4): made after the project exists. One owned file that sync overwrites, and the file of the
+# violation, which the project has declared an override for.
+[release]
+version = "0.0.2"
+
+[[release.edit]]
+path = ".template/manifest.toml"
+kind = "replace-line"
+pattern = 'version = ".*"'
+with = 'version = "{version}"'
+
+[[release.edit]]
+path = ".claude/rules/bash.md"
+kind = "append-line"
+role = "overwritten"
+line = "- A line that only release 0.0.2 of the scenario has."
+
+[[release.edit]]
+path = ".claude/rules/workflows.md"
+kind = "append-line"
+role = "overridden"
+line = "- Another line that only release 0.0.2 of the scenario has."
+
+# What `template-sync --to` prints for that release (T-31). The manifest is in the plan because its version changes; no seeded file is.
+[expected_sync]
+overwritten = [".claude/rules/bash.md", ".template/manifest.toml"]
+overrides_honoured = [".claude/rules/workflows.md"]
+seeded_files_changed = []
+
+# The argument forms in which the run starts the template's scripts (design 15.3: initialize-project, pr-body, pr-checkpoint,
+# review-threads, template-sync). Placeholders: {config} {commit} {item} {pr} {thread} {tag}.
+[[form]]
+id = "init-dry-run"
+script = "initialize-project"
+args = ["--config", "{config}", "--dry-run"]
+
+[[form]]
+id = "init"
+script = "initialize-project"
+args = ["--config", "{config}", "--template-commit", "{commit}"]
+
+[[form]]
+id = "body-init"
+script = "pr-body"
+args = ["init"]
+
+[[form]]
+id = "body-change"
+script = "pr-body"
+args = ["change"]
+
+[[form]]
+id = "checkpoint-tick"
+script = "pr-checkpoint"
+args = ["tick", "{item}", "{pr}"]
+
+[[form]]
+id = "checkpoint-ready"
+script = "pr-checkpoint"
+args = ["ready", "{pr}"]
+
+[[form]]
+id = "threads-list"
+script = "review-threads"
+args = ["{pr}"]
+
+[[form]]
+id = "threads-reply"
+script = "review-threads"
+args = ["reply", "{thread}", "{commit}"]
+
+[[form]]
+id = "sync-check"
+script = "template-sync"
+args = ["--check"]
+
+[[form]]
+id = "sync-dry-run"
+script = "template-sync"
+args = ["--to", "{tag}", "--dry-run"]
+
+[[form]]
+id = "sync"
+script = "template-sync"
+args = ["--to", "{tag}"]
