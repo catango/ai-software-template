@@ -207,9 +207,46 @@ jobs:
         shell: bash
         run: template-dev/run-tests.sh dry-run
 
+  # T-27 (the grammar of `gh`: a static scan of scripts/), T-30 (the declared edits of the throwaway template copy) and T-31: the scenario of
+  # the automated end-to-end run (design section 15, template-dev/e2e/scenario.toml) played offline on a tree generated from a copy of this
+  # checkout: the gate before, the known violation and its override, a second release through template-sync, a second run, a downgrade. On
+  # both architectures. No network after the tools are installed, and no credential.
+  e2e-offline:
+    name: e2e-offline-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The gate tools come from the CI manifest (checksum-verified, hash-locked) for this architecture, like in the generate job.
+      - name: Install the gate tools
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          python3 -I toolchain/install install --profile gate --arch "$ARCH" --prefix "$RUNNER_TEMP/toolchain"
+          echo "$RUNNER_TEMP/toolchain/bin" >> "$GITHUB_PATH"
+
+      - name: Run the end-to-end scenario tests
+        shell: bash
+        run: template-dev/run-tests.sh e2e
+
   # The one required check of this workflow: it needs every other job, always runs, and fails unless each succeeded.
   template-ci:
-    needs: [manifest, leak, engine, ci, skills, sync, generate]
+    needs: [manifest, leak, engine, ci, skills, sync, generate, e2e-offline]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
