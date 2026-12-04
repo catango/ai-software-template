@@ -6,8 +6,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 CHECK_DIR="$ROOT/scripts/checks"
 MAX_FINDINGS=20
-# In GitHub Actions each finding is also written as an error annotation, at most this many per run (GitHub shows only a few
-# per step); stdout and the step summary stay complete.
+# In GitHub Actions each finding is also written as an error annotation, at most this many per run: GitHub documents 10 error
+# annotations per step, so this is that limit. stdout and the step summary stay complete. The one place of this number.
 MAX_ANNOTATIONS=10
 
 usage() {
@@ -22,9 +22,6 @@ Usage: scripts/quality-gate.sh [--list] [--only ID[,ID...]] [--skip ID[,ID...]]
   --strict     a missing tool is an error (exit 3); CI always passes this
   --verbose    print every finding instead of the first 20 per check
 
-With GITHUB_ACTIONS=true each printed finding is also written as an error annotation (the first 10 of a run, then one warning
-that says how many were left out); outside Actions nothing but the findings is printed.
-
 A check sees every tracked file except the inputs of tests (tests/*/fixtures/); one that declares "# scope: all" in its header
 sees those too (public-repo-hygiene: a token in a fixture is still a token).
 
@@ -34,6 +31,8 @@ a missing or unknown class fails the gate (exit 1) before anything runs, also wi
 Exit codes: 0 all selected checks passed, 1 a check failed or a check has no valid class,
             2 usage error, 3 --strict and a required tool is missing.
 USAGE
+  printf '\nWith GITHUB_ACTIONS=true each printed finding is also written as an error annotation: at most %d per run, shared\n' "$MAX_ANNOTATIONS"
+  printf 'round-robin over the failed checks, then one warning that says how many were left out. Elsewhere nothing is added.\n'
 }
 
 usage_error() {
@@ -184,21 +183,45 @@ escape_property() {
 }
 ANNOTATING=0
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then ANNOTATING=1; fi
-ANNOTATED=0 UNANNOTATED=0
-location_re='^([^:]+):([0-9]{1,9}): '
-# annotate FINDING: the whole finding is the message; "<path>:<n>: " at its start also sets file and line.
-annotate() {
-  [[ $ANNOTATING -eq 1 ]] || return 0
-  if [[ $ANNOTATED -ge $MAX_ANNOTATIONS ]]; then
-    UNANNOTATED=$((UNANNOTATED + 1))
-    return 0
-  fi
-  ANNOTATED=$((ANNOTATED + 1))
+UNANNOTATED=0
+ANN_OWNER=() ANN_TEXT=() # the findings that were printed, with the number of the failed check they belong to
+ANN_CHECKS=0
+# A line number starts at 1 (a "0" is no location): such a finding is annotated without file and line.
+location_re='^([^:]+):([1-9][0-9]{0,8}): '
+# annotation FINDING: the whole finding is the message; "<path>:<n>: " at its start also sets file and line.
+annotation() {
   if [[ $1 =~ $location_re ]]; then
     printf '::error file=%s,line=%s::%s\n' "$(escape_property "${BASH_REMATCH[1]}")" "${BASH_REMATCH[2]}" "$(escape_data "$1")"
   else
     printf '::error::%s\n' "$(escape_data "$1")"
   fi
+}
+# emit_annotations: at most MAX_ANNOTATIONS findings, chosen round-robin over the failed checks (every check that has a finding
+# gets one before any check gets a second, so a noisy early check cannot starve a later one) and written in printed order.
+emit_annotations() {
+  local o t budget=$MAX_ANNOTATIONS progressed=1
+  local -a count=() allowed=() seen=()
+  for ((o = 0; o < ANN_CHECKS; o++)); do count[o]=0 allowed[o]=0 seen[o]=0; done
+  for o in "${ANN_OWNER[@]}"; do count[o]=$((count[o] + 1)); done
+  while [[ $budget -gt 0 && $progressed -eq 1 ]]; do
+    progressed=0
+    for ((o = 0; o < ANN_CHECKS && budget > 0; o++)); do
+      if [[ ${allowed[o]} -lt ${count[o]} ]]; then
+        allowed[o]=$((allowed[o] + 1))
+        budget=$((budget - 1))
+        progressed=1
+      fi
+    done
+  done
+  for t in "${!ANN_TEXT[@]}"; do
+    o=${ANN_OWNER[t]}
+    if [[ ${seen[o]} -lt ${allowed[o]} ]]; then
+      annotation "${ANN_TEXT[t]}"
+    else
+      UNANNOTATED=$((UNANNOTATED + 1))
+    fi
+    seen[o]=$((seen[o] + 1))
+  done
 }
 
 FAILED=0 PASSED=0 SKIPPED=0
@@ -244,8 +267,12 @@ for i in "${!IDS[@]}"; do
       for ((n = 0; n < shown; n++)); do
         printf '  %s\n' "${found[$n]}"
         DETAILS+=("    ${found[$n]}")
-        annotate "${found[$n]}"
+        if [[ $ANNOTATING -eq 1 ]]; then
+          ANN_OWNER+=("$ANN_CHECKS")
+          ANN_TEXT+=("${found[$n]}")
+        fi
       done
+      ANN_CHECKS=$((ANN_CHECKS + 1))
       if [[ $shown -lt $total ]]; then
         if [[ $ANNOTATING -eq 1 ]]; then UNANNOTATED=$((UNANNOTATED + total - shown)); fi
         printf '  ... %d more (use --verbose)\n' "$((total - shown))"
@@ -255,6 +282,7 @@ for i in "${!IDS[@]}"; do
   esac
 done
 
+if [[ $ANNOTATING -eq 1 && ${#ANN_TEXT[@]} -gt 0 ]]; then emit_annotations; fi
 if [[ $UNANNOTATED -gt 0 ]]; then
   printf '::warning::quality-gate: %d findings have no annotation (see the log and the step summary)\n' "$UNANNOTATED"
 fi

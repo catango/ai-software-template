@@ -65,7 +65,7 @@ failed run carries its findings as annotations of the job that runs the gate (`q
 is what it was: the lines, the exit codes and the step summary do not change, and a passing run writes no annotation.
 
 - **Line format.** The message is the whole sanitized finding, exactly as printed under `FAIL <id>` (without the indent). When the
-  finding starts with `<path>:<number>: ` (the path has no `:`; one to nine digits) the command also sets the location:
+  finding starts with `<path>:<number>: ` (the path has no `:`; the number is 1 to 999999999 without leading zeros, so `:0:` is no location) the command also sets the location:
   `::error file=<path>,line=<number>::<finding>`, for example
   `::error file=<path>,line=1::<path>:1: owned file changed without an entry in .template/overrides.toml`. Any other finding is
   `::error::<finding>`. A crashed check (`check crashed (exit N)`) and `check failed without findings` are findings and follow the
@@ -76,12 +76,17 @@ is what it was: the lines, the exit codes and the step summary do not change, an
   command (`::add-mask::`, `::set-output`, `::stop-commands::`, a forged `::error`): every line that starts with `::` is one the gate wrote,
   and its message holds no `::`. Paths and messages come from the repository and from tools and are treated as hostile.
   A text that merely looks like a location (`error: 5: ...`) is read as one; the annotation then names a file that does not exist, which is harmless.
-- **Cap.** At most `MAX_ANNOTATIONS` = 10 error annotations per run, in the order the findings are printed (check order, then finding
-  order), and per check at most `MAX_FINDINGS` (20) unless `--verbose`. When findings are left without an annotation, one
-  `::warning::quality-gate: <n> findings have no annotation (see the log and the step summary)` follows (a separate bucket from the errors).
-  GitHub shows only a limited number of annotations per step; 10 is a documented choice below it, not a measured limit. stdout and the
-  step summary stay complete whatever the cap. The one finding of the end-to-end scenario is annotated; a run with more than ten findings
-  annotates the first ten, so an early check can use the budget of a later one.
+- **Cap.** At most `MAX_ANNOTATIONS` (10) error annotations per run; the number is set once, in the script, and the usage text and the
+  tests read it from there (a test also checks this file). GitHub documents a limit of 10 error annotations and, separately, 10 warning
+  annotations per step, so the cap equals the documented error limit and leaves the warning below untouched. Whether the runner's own
+  "Process completed with exit code 1." error counts against the same 10 is not documented; if it does, the last of the gate's own
+  annotations can be dropped by GitHub. Per check at most `MAX_FINDINGS` (20) findings are printed and annotated unless `--verbose`.
+  The budget is shared round-robin over the failed checks: every check that has a finding gets one annotation before any check gets a
+  second, so a noisy early check cannot starve a later one (the owned-drift finding of the scenario, from a late check, keeps its
+  annotation). The chosen annotations are written after the last check, in printed order (check order, then finding order). With more
+  failed checks than the cap the first ones, in check order, get the annotations. When findings are left without an annotation, one
+  `::warning::quality-gate: <n> findings have no annotation (see the log and the step summary)` follows. stdout and the step summary
+  stay complete whatever the cap.
 - **Crash text outside the capture.** The gate captures a check's stdout and sanitizes it; the stderr of a check goes to the log
   unchanged, as before. This change does not alter that.
 

@@ -18,8 +18,10 @@ from pathlib import Path
 from helpers import ROOT
 
 GATE = ROOT / "scripts" / "quality-gate.sh"
-MAX_ANNOTATIONS = 10
-MAX_FINDINGS = 20
+# The caps are read from the script, so the tests, the usage text and the documentation cannot drift from the one place that sets them.
+MAX_ANNOTATIONS = int(re.search(r"^MAX_ANNOTATIONS=(\d+)$", GATE.read_text(), re.M).group(1))
+MAX_FINDINGS = int(re.search(r"^MAX_FINDINGS=(\d+)$", GATE.read_text(), re.M).group(1))
+GATE_DOC = ROOT / "template-dev" / "docs" / "gate.md"
 OWNED = "scripts/quality-gate.sh:1: owned file changed without an entry in .template/overrides.toml"
 GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "noreply",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "noreply"}
@@ -201,18 +203,51 @@ class GateAnnotationTest(unittest.TestCase):
         ])
 
     # -- the cap
-    def test_the_cap_is_ten_errors_in_printed_order_then_one_warning_with_the_count(self):
-        self.printing("a", [f"f{i}.md:{i}: finding {i}" for i in range(1, 8)])
-        self.printing("b", [f"g{i}.md:{i}: finding {i}" for i in range(1, 8)])
+    def test_the_cap_is_shared_round_robin_and_written_in_printed_order_then_one_warning_with_the_count(self):
+        self.printing("a", [f"f{i}.md:{i}: finding {i}" for i in range(1, MAX_ANNOTATIONS)])
+        self.printing("b", [f"g{i}.md:{i}: finding {i}" for i in range(1, MAX_ANNOTATIONS)])
         done = self.run_gate()
         notes = self.annotations(done.stdout)
+        first = (MAX_ANNOTATIONS + 1) // 2  # the first check takes the odd one
+        second = MAX_ANNOTATIONS - first
         self.assertEqual(len(notes), MAX_ANNOTATIONS + 1)
-        self.assertEqual(notes[:7], [f"::error file=f{i}.md,line={i}::f{i}.md:{i}: finding {i}" for i in range(1, 8)])
-        self.assertEqual(notes[7:10], [f"::error file=g{i}.md,line={i}::g{i}.md:{i}: finding {i}" for i in range(1, 4)])
-        self.assertEqual(notes[10], "::warning::quality-gate: 4 findings have no annotation (see the log and the step summary)")
-        # stdout and the step summary stay complete
-        for i in range(1, 8):
+        self.assertEqual(notes[:first], [f"::error file=f{i}.md,line={i}::f{i}.md:{i}: finding {i}" for i in range(1, first + 1)])
+        self.assertEqual(notes[first:MAX_ANNOTATIONS], [f"::error file=g{i}.md,line={i}::g{i}.md:{i}: finding {i}" for i in range(1, second + 1)])
+        left = 2 * (MAX_ANNOTATIONS - 1) - MAX_ANNOTATIONS
+        self.assertEqual(notes[MAX_ANNOTATIONS], f"::warning::quality-gate: {left} findings have no annotation (see the log and the step summary)")
+        # stdout stays complete
+        for i in range(1, MAX_ANNOTATIONS):
             self.assertIn(f"  g{i}.md:{i}: finding {i}\n", done.stdout)
+
+    def test_a_noisy_early_check_does_not_starve_a_late_one(self):
+        # the owned-drift check has a late order; the checks before it have far more findings than the cap
+        self.printing("a-noisy", [f"f{i}.md:{i}: finding {i}" for i in range(1, 3 * MAX_ANNOTATIONS)])
+        self.printing("b-noisy", [f"g{i}.md:{i}: finding {i}" for i in range(1, 3 * MAX_ANNOTATIONS)])
+        self.printing("owned-drift", [OWNED])
+        done = self.run_gate()
+        notes = self.annotations(done.stdout)
+        self.assertIn(f"::error file=scripts/quality-gate.sh,line=1::{OWNED}", notes)
+        self.assertEqual(notes.index(f"::error file=scripts/quality-gate.sh,line=1::{OWNED}"), MAX_ANNOTATIONS - 1, "printed order: the last check last")
+        self.assertEqual(len([n for n in notes if n.startswith("::error ")]), MAX_ANNOTATIONS)
+        self.assertEqual(sum(1 for n in notes if "finding" in n and n.startswith("::error ")), MAX_ANNOTATIONS - 1)
+
+    def test_more_failed_checks_than_the_cap_get_one_annotation_each_for_the_first_ones(self):
+        for i in range(MAX_ANNOTATIONS + 2):
+            self.printing(f"c{i:02d}", [f"c{i}.md:1: finding of {i}"])
+        notes = self.annotations(self.run_gate().stdout)
+        self.assertEqual(notes[:MAX_ANNOTATIONS], [f"::error file=c{i}.md,line=1::c{i}.md:1: finding of {i}" for i in range(MAX_ANNOTATIONS)])
+        self.assertEqual(notes[MAX_ANNOTATIONS:], ["::warning::quality-gate: 2 findings have no annotation (see the log and the step summary)"])
+
+    def test_the_cap_has_one_source_the_usage_text_and_the_documentation_follow_it(self):
+        usage = subprocess.run([str(self.repo / "scripts" / "quality-gate.sh"), "--help"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertIn(f"at most {MAX_ANNOTATIONS} per run", usage)
+        self.assertEqual(int(re.search(r"`MAX_ANNOTATIONS` \((\d+)\)", GATE_DOC.read_text()).group(1)), MAX_ANNOTATIONS)
+
+    def test_line_zero_and_other_non_lines_are_annotated_without_a_location(self):
+        self.printing("a", ["z.md:0: zero", "z.md:00: zeros", "z.md:007: leading zeros", "z.md:1234567890: ten digits", "z.md:1: one"])
+        self.assertEqual(self.annotations(self.run_gate().stdout), [
+            "::error::z.md:0: zero", "::error::z.md:00: zeros", "::error::z.md:007: leading zeros", "::error::z.md:1234567890: ten digits",
+            "::error file=z.md,line=1::z.md:1: one"])
 
     def test_exactly_the_cap_has_no_warning(self):
         self.printing("a", [f"f{i}.md:{i}: finding {i}" for i in range(1, MAX_ANNOTATIONS + 1)])
