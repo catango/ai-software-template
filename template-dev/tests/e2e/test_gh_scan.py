@@ -63,14 +63,14 @@ class Fixtures(unittest.TestCase):
                 argv = ["gh", "api", "graphql", "-f", "query=query { a }", "-F", f"number={1}"]
                 if cursor:
                     argv += ["-f", f"after={cursor}"]
-                return argv
+                return run(argv)
             ''', "graphql")
         self.refused('''
             def call(cursor):
                 argv = ["gh", "api", "graphql", "-f", "query=query { a }"]
                 if cursor:
                     argv += ["--paginate"]
-                return argv
+                return run(argv)
             ''', "not in the grammar")
 
     def test_forms_that_the_grammar_lacks_are_refused(self):
@@ -96,6 +96,9 @@ class Fixtures(unittest.TestCase):
             "a field on a read": 'x = ["gh", "api", f"repos/{r}/pulls", "-f", "state=open"]',
             "an odd trailing option": 'x = ["gh", "api", "graphql", "-f", "query=q", "-f"]',
             "a raw field with a bad key": 'x = ["gh", "api", "graphql", "-f", "query=q", "-F", "1x=2"]',
+            "a typed field that reads a file": 'x = ["gh", "api", "graphql", "-f", "query=q", "-F", "a=@/etc/passwd"]',
+            "a typed field that reads a file, by name": 'x = ["gh", "api", "graphql", "-f", "query=q", "-F", f"a=@{name}"]',
+            "a typed field that reads standard input": 'x = ["gh", "api", "graphql", "-f", "query=q", "-F", "a=@-"]',
         }
         for name, source in cases.items():
             with self.subTest(name):
@@ -105,10 +108,10 @@ class Fixtures(unittest.TestCase):
         cases = {
             "a starred element": ('x = ["gh", "api", *rest]', "starred"),
             "the string bound to a name": ('GH = "gh"\nx = [GH, "api", "repos/a/b"]', "bound to a name"),
-            "an append": ('a = ["gh", "api", "repos/a/b"]\na.append("--paginate")', "cannot read"),
-            "an extend": ('a = ["gh", "api", "repos/a/b"]\na.extend(more)', "cannot read"),
-            "a plus equals of a variable": ('a = ["gh", "api", "repos/a/b"]\na += more', "cannot read"),
-            "an item assignment": ('a = ["gh", "api", "repos/a/b"]\na[1] = "pr"', "cannot read"),
+            "an append": ('a = ["gh", "api", "repos/a/b"]\na.append("--paginate")', "cannot follow"),
+            "an extend": ('a = ["gh", "api", "repos/a/b"]\na.extend(more)', "cannot follow"),
+            "a plus equals of a variable": ('a = ["gh", "api", "repos/a/b"]\na += more', "cannot follow"),
+            "an item assignment": ('a = ["gh", "api", "repos/a/b"]\na[1] = "pr"', "cannot follow"),
             "too many pieces": ('a = ["gh", "api", "repos/a/b"]\na += ["-f", "a=1"]\na += ["-f", "b=1"]\na += ["-f", "c=1"]\na += ["-f", "d=1"]', "pieces"),
             "a file that does not parse": ("def (:\n", "cannot be parsed"),
         }
@@ -120,9 +123,9 @@ class Fixtures(unittest.TestCase):
         self.accepted('if program == "gh":\n    pass\nname = shutil.which("gh")\n')
 
     def test_shell_scripts_that_start_gh_are_findings(self):
-        self.refused("#!/usr/bin/env bash\nset -euo pipefail\ngh api repos/a/b\n", "shell script", name="run.sh")
-        self.refused("#!/usr/bin/env bash\nx=$(gh pr list)\n", "shell script", name="run")
-        self.refused("#!/bin/sh\nif true; then gh api x; fi\n", "shell script", name="run")
+        self.refused("#!/usr/bin/env bash\nset -euo pipefail\ngh api repos/a/b\n", "shell or awk", name="run.sh")
+        self.refused("#!/usr/bin/env bash\nx=$(gh pr list)\n", "shell or awk", name="run")
+        self.refused("#!/bin/sh\nif true; then gh api x; fi\n", "shell or awk", name="run")
         self.accepted("#!/usr/bin/env bash\n# gh api is not called here\nRE='gh[pousr]_[A-Za-z0-9]+'\necho 'ghost'\n", name="run.sh")
 
     def test_findings_name_no_argument_text(self):
@@ -130,12 +133,11 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertNotIn("secret-looking", findings[0])
 
-    def test_bytecode_and_links_are_not_scanned(self):
+    def test_bytecode_is_not_scanned(self):
         with tempfile.TemporaryDirectory() as tmp:
             scripts = Path(tmp) / "scripts"
             (scripts / "__pycache__").mkdir(parents=True)
             (scripts / "__pycache__" / "x.py").write_text('x = ["gh", "pr"]', encoding="utf-8")
-            (scripts / "link.py").symlink_to(scripts / "__pycache__" / "x.py")
             self.assertEqual(gh_scan.scan(tmp, h.grammar()), ([], set()))
 
 

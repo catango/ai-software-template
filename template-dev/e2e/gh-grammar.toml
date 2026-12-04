@@ -5,7 +5,7 @@
 # one of them, and that every form below is used (so the grammar is no wider than the scripts). Moving the pin of the end-to-end run
 # compares this file with the stand-in's grammar (template-dev/docs/e2e.md). The schema is closed (see gh_scan.py).
 #
-# A form is the argument list after `gh`. A token in braces is a kind: {path} {method} {field} {query}. `more` lists the pairs that
+# A form is the argument list after `gh`. A token in braces is a kind: {path} {method} {field} {typed} {query}. `more` lists the pairs that
 # may follow the fixed tokens, in any order and any number.
 
 schema_version = 1
@@ -19,8 +19,12 @@ pattern = '(?!.*%2[eE])repos/(?!\.\.?(?:/|\?|$))[A-Za-z0-9._%-]+(/(?!\.\.?(?:/|\
 values = ["POST", "PATCH"]
 
 [kind.field]
-# One `-f` or `-F` value: key=value. A key may end in [] (an array field).
+# One `-f` (raw string) value: key=value. A key may end in [] (an array field).
 pattern = '[A-Za-z][A-Za-z0-9_]*(\[\])?=.*'
+
+[kind.typed]
+# One `-F` (typed) value: key=value, and the value does not start with `@`: gh reads a local file for `-F key=@file`.
+pattern = '[A-Za-z][A-Za-z0-9_]*(\[\])?=[^@].*|[A-Za-z][A-Za-z0-9_]*(\[\])?='
 
 [kind.query]
 # The `query` field of a GraphQL call. In the scripts it is a string literal (gate check forbidden-api).
@@ -41,4 +45,4 @@ argv = ["api", "-X", "POST", "{path}", "-f", "{field}"]
 [[form]]
 id = "graphql"
 argv = ["api", "graphql", "-f", "{query}"]
-more = [["-f", "{field}"], ["-F", "{field}"]]
+more = [["-f", "{field}"], ["-F", "{typed}"]]
