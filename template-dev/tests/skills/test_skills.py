@@ -166,6 +166,52 @@ class InitializeProjectCreatesNothingOnGitHub(unittest.TestCase):
         self.assertNotRegex(text, r"gh (label|repo|ruleset|api)")
 
 
+class InitializeProjectRecordsTheTemplateCommit(unittest.TestCase):
+    """The generating command of the Skill carries --template-commit: without it state.toml has no commit and a later template-sync
+    to the same version is refused."""
+
+    def setUp(self):
+        self.text = (SKILLS / "initialize-project" / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_both_runs_carry_the_flag_and_the_same_arguments(self):
+        commands = re.findall(r"`(scripts/initialize-project [^`]*)`", self.text)
+        runs = [c for c in commands if "--config" in c]
+        self.assertGreaterEqual(len(runs), 2, runs)
+        for command in runs:
+            self.assertIn("--template-commit <sha>", command)
+        self.assertTrue(any("--dry-run" in c for c in runs))
+
+    def test_it_says_where_the_sha_comes_from_and_that_it_is_not_guessed(self):
+        self.assertRegex(self.text, r"40-hex commit of the template release tag")
+        self.assertIn("git rev-parse v<version>^{commit}", self.text)
+        self.assertRegex(self.text, r"The user names it; never guess one")
+
+    def test_the_flag_exists_in_the_script(self):
+        self.assertIn('"--template-commit"', (ROOT / "scripts" / "initialize-project").read_text(encoding="utf-8"))
+
+
+class DraftPrComesAfterACommitAndPush(unittest.TestCase):
+    """GitHub may refuse a draft PR for a branch with no commit ahead of the base: start-cr, implement-approved-cr and CLAUDE.md
+    all put a commit and a push before `gh pr create`."""
+
+    def test_implement_approved_cr_pushes_before_it_opens_the_pr(self):
+        text = (SKILLS / "implement-approved-cr" / "SKILL.md").read_text(encoding="utf-8")
+        push = text.index("git push -u origin impl/CR-<n>-<slug>")
+        self.assertLess(text.index("git switch -c"), push)
+        self.assertLess(push, text.index("gh pr create --draft"))
+        self.assertRegex(text, r"first commit")
+
+    def test_start_cr_keeps_its_order(self):
+        text = (SKILLS / "start-cr" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"commit, push, and open a draft PR")
+
+    def test_claude_md_says_the_commit_and_push_come_first(self):
+        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        line = next(line for line in text.splitlines() if "draft PR early" in line)
+        self.assertRegex(line, r"only after the branch has a commit and is pushed")
+        self.assertRegex(line, r"may refuse one without a commit ahead of the base")
+
+
 class StartCrLabelsOnlyAfterConfirmation(unittest.TestCase):
     """T-13, static: the one label write adds an existing label to an issue; nothing creates a label."""
 

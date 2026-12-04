@@ -17,7 +17,9 @@ is in a repository listed under `design_repos`). It checks what the PR contract 
 3. Body: `scripts/pr-body implementation > <file>`. Put the two lines `Implements:` and `Design:` from the preflight output at the
    top, fill every section, and replace the checklist between `<!-- checkpoint:start -->` and `<!-- checkpoint:end -->` with the
    plan rows (at most 20 lines of at most 120 characters).
-4. Open it as a draft: `gh pr create --draft --body-file <file>`. Commit and push after each checklist item, then
+4. Make the first commit (the first checklist item) and push it with an explicit branch name: `git push -u origin impl/CR-<n>-<slug>`.
+   A draft PR needs a commit ahead of the base; GitHub may refuse one without it.
+5. Open it as a draft: `gh pr create --draft --body-file <file>`. Commit and push after each checklist item, then
    `scripts/pr-checkpoint tick <item>`. When every item but the last is ticked: `scripts/pr-checkpoint ready` (it refuses unless every check of the head is finished and green).
 
 ## Reads (in order)

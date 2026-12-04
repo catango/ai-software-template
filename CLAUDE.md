@@ -26,7 +26,7 @@ Skill, a local file, or a managed setting overrides this file; where they differ
 
 - Every change reaches the default branch through a pull request. Branch prefixes: `design/CR-<n>-`, `impl/CR-<n>-`, `change/`.
   Template-sync and init branches are named by their scripts.
-- Open a **draft PR early**. Write the body from `scripts/pr-body <type>` to a file and run `gh pr create --draft --body-file <file>`.
+- Open a **draft PR early**, but only after the branch has a commit and is pushed (GitHub may refuse one without a commit ahead of the base). Write the body from `scripts/pr-body <type>` to a file and run `gh pr create --draft --body-file <file>`.
   Keep the plan checklist between `<!-- checkpoint:start -->` and `<!-- checkpoint:end -->` in the PR body and tick items as they are done.
 - **Commit and push** after each completed checklist item and before any long-running step. Push with an explicit branch name.
 - Class 3: implementation starts only after the design PR is merged. Never edit an approved `design.md`, `acceptance-criteria.md`,

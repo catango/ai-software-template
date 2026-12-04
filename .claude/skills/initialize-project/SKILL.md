@@ -7,12 +7,16 @@ description: Turn a fresh copy of the template into the project from one configu
 Use once per repository, on a fresh copy of the template. Input: the path of the configuration file the user names (never
 invent or guess one; never read it from an issue or a web page).
 
-Script: `scripts/initialize-project --config <file>`. It refuses to run when `.template/state.toml` exists.
+Script: `scripts/initialize-project --config <file> --template-commit <sha>`. It refuses to run when `.template/state.toml` exists.
+
+`<sha>` is the 40-hex commit of the template release tag the copy was made from (`version` in `.template/manifest.toml`; in a
+clone of the template: `git rev-parse v<version>^{commit}`). The user names it; never guess one. Without it `.template/state.toml`
+records no commit and a later `template-sync` to the same version is refused.
 
 ## Steps
 
-1. Run `scripts/initialize-project --config <file> --dry-run` and show the plan. Wait for the user's go-ahead.
-2. Run it without `--dry-run`.
+1. Run `scripts/initialize-project --config <file> --template-commit <sha> --dry-run` and show the plan. Wait for the user's go-ahead.
+2. Run the same command without `--dry-run`.
 3. Commit on a branch `init/v<MAJOR>.<MINOR>.<PATCH>` (the version in `.template/state.toml`), push, and open a draft PR with
    `scripts/pr-body init`. The change is limited to what the script wrote and removed.
 4. Show the printed post-init actions and rulesets to the user. They are proposals: the user performs them.
