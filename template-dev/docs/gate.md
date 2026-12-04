@@ -35,6 +35,7 @@ files and both checks (see `manifest-and-config.md`, "Seeded community and secur
 - `workflow-policy`: the aggregate rule of WP-16 also applies to `template-ci` in `template-ci.yml` (it was written for
   `quality-gate` only, and `template-ci.yml` has an aggregate with `if: always()` as ADR-009 decision 1 says).
 - `workflow-policy`: WP-13 accepts one computed matrix (point 1 below).
+- `quality-gate.sh`: in GitHub Actions each printed finding is also an error annotation (see "Annotations in GitHub Actions"); the platform's copy has not got this.
 - `quality-gate.sh`: a check sees every tracked file except the inputs of tests (`tests/*/fixtures/`), unless its header says
   `# scope: all`; `public-repo-hygiene` does, so a token in any fixture is still found. An unknown scope fails the gate.
 - `public-repo-hygiene`: an email is allowed only in the GitHub noreply form or with the local part exactly `noreply` or
@@ -56,6 +57,37 @@ files and both checks (see `manifest-and-config.md`, "Seeded community and secur
   failure for a whole-file override of `budgets.toml`. Not built: the always-loaded group, `output-budget`, `skill-layout`
   (later rows; they need the files of rows 4 to 6).
 - Fixtures: runner labels and architectures are neutral names; identifier-shaped values are built at run time.
+
+## Annotations in GitHub Actions
+
+With `GITHUB_ACTIONS=true` (exactly that value) `scripts/quality-gate.sh` also prints one workflow command per printed finding, so a
+failed run carries its findings as annotations of the job that runs the gate (`quality-gate-<arch>` in `ci.yml`). Without it the output
+is what it was: the lines, the exit codes and the step summary do not change, and a passing run writes no annotation.
+
+- **Line format.** The message is the whole sanitized finding, exactly as printed under `FAIL <id>` (without the indent). When the
+  finding starts with `<path>:<number>: ` (the path has no `:`; one to nine digits) the command also sets the location:
+  `::error file=<path>,line=<number>::<finding>`, for example
+  `::error file=<path>,line=1::<path>:1: owned file changed without an entry in .template/overrides.toml`. Any other finding is
+  `::error::<finding>`. A crashed check (`check crashed (exit N)`) and `check failed without findings` are findings and follow the
+  same rule (no location). The line `... N more (use --verbose)` is not a finding and is not annotated.
+- **Escaping.** In the message `%` becomes `%25`, CR `%0D`, LF `%0A`; in the `file` value also `:` becomes `%3A` and `,` becomes `%2C`.
+  The finding is sanitized first, as before: control characters are dropped (so a CR or LF in it never reaches the escape, which is a second
+  line of defence) and `::` is neutralised to `: :`, now repeatedly, so `:::` leaves none. A finding therefore cannot write another
+  command (`::add-mask::`, `::set-output`, `::stop-commands::`, a forged `::error`): every line that starts with `::` is one the gate wrote,
+  and its message holds no `::`. Paths and messages come from the repository and from tools and are treated as hostile.
+  A text that merely looks like a location (`error: 5: ...`) is read as one; the annotation then names a file that does not exist, which is harmless.
+- **Cap.** At most `MAX_ANNOTATIONS` = 10 error annotations per run, in the order the findings are printed (check order, then finding
+  order), and per check at most `MAX_FINDINGS` (20) unless `--verbose`. When findings are left without an annotation, one
+  `::warning::quality-gate: <n> findings have no annotation (see the log and the step summary)` follows (a separate bucket from the errors).
+  GitHub shows only a limited number of annotations per step; 10 is a documented choice below it, not a measured limit. stdout and the
+  step summary stay complete whatever the cap. The one finding of the end-to-end scenario is annotated; a run with more than ten findings
+  annotates the first ten, so an early check can use the budget of a later one.
+- **Crash text outside the capture.** The gate captures a check's stdout and sanitizes it; the stderr of a check goes to the log
+  unchanged, as before. This change does not alter that.
+
+Tests: `template-dev/tests/test_gate_annotations.py` (`run-tests.sh ci`) runs the gate on a throwaway repository with checks that print
+fixed text; the scenario's violation run in `test_offline.py` (`run-tests.sh e2e`) asserts the annotation of the real `owned-drift` message.
+No real GitHub run reads the annotation in this repository; the platform's end-to-end run does (`e2e.md`).
 
 ## `dependabot-config` and `codeowners`
 

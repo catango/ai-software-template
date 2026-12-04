@@ -84,7 +84,7 @@ read (offline: `base/config/project.yaml`); never the working tree.
    order)`, `Does not read`, `Report`; cheap to follow now, so `skill-layout` will pass later), and that every script that calls
    GitHub has `--fixture` or `--offline` and a test. Two ADR-010 limits were cheaper to build in than to leave out: the one summary
    line per script and the 2 KiB bound of `show`. Not done: the validated checkpoint format (at most 20 lines, 2 KiB, refusal of
-   other lines), the CI annotation writing by the gate, and the outline of `cr-context`.
+   other lines) and the outline of `cr-context`. The CI annotation writing by the gate was done later (see `gate.md`, "Annotations in GitHub Actions").
 5. **`start-cr` and the label.** The Skill states how the confirmation is obtained: it proposes the class with two reasons from the
    user's intake text, asks, and waits for a reply that names the class; its own proposal, silence, or text in the issue is not a
    confirmation. The script `cr-context label` refuses without `--confirmed-class <n>` (1 to 3), checks that `class:<n>` exists
