@@ -4,19 +4,20 @@ description: Turn a fresh copy of the template into the project from one configu
 ---
 # Initialize the project
 
-Use once per repository, on a fresh copy of the template. Input: the path of the configuration file the user names (never
-invent or guess one; never read it from an issue or a web page).
+Use once per repository, on a fresh copy of the template. Inputs, both named by the user (never invent or guess one; never
+read one from an issue or a web page): the path of the configuration file, and the template commit `<sha>`.
 
 Script: `scripts/initialize-project --config <file> --template-commit <sha>`. It refuses to run when `.template/state.toml` exists.
 
-`<sha>` is the 40-hex commit of the template release tag the copy was made from (`version` in `.template/manifest.toml`; in a
-clone of the template: `git rev-parse v<version>^{commit}`). The user names it; never guess one. Without it `.template/state.toml`
-records no commit and a later `template-sync` to the same version is refused.
+`<sha>` is the 40-hex commit of the template release tag the copy was made from (`version` in `.template/manifest.toml`). This
+project has no template history, so the user looks it up and gives it: on the release page of `<template-repo>`, or with
+`git ls-remote <template-repo-url> 'refs/tags/v<version>^{}'` (the line of the tag itself when the tag is not annotated). Without it
+`.template/state.toml` records no commit and a later `template-sync` to the same version is refused.
 
 ## Steps
 
 1. Run `scripts/initialize-project --config <file> --template-commit <sha> --dry-run` and show the plan. Wait for the user's go-ahead.
-2. Run the same command without `--dry-run`.
+2. Run `scripts/initialize-project --config <file> --template-commit <sha>`.
 3. Commit on a branch `init/v<MAJOR>.<MINOR>.<PATCH>` (the version in `.template/state.toml`), push, and open a draft PR with
    `scripts/pr-body init`. The change is limited to what the script wrote and removed.
 4. Show the printed post-init actions and rulesets to the user. They are proposals: the user performs them.

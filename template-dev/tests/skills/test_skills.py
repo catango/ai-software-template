@@ -173,18 +173,29 @@ class InitializeProjectRecordsTheTemplateCommit(unittest.TestCase):
     def setUp(self):
         self.text = (SKILLS / "initialize-project" / "SKILL.md").read_text(encoding="utf-8")
 
-    def test_both_runs_carry_the_flag_and_the_same_arguments(self):
-        commands = re.findall(r"`(scripts/initialize-project [^`]*)`", self.text)
-        runs = [c for c in commands if "--config" in c]
-        self.assertGreaterEqual(len(runs), 2, runs)
+    def runs(self):
+        return [c for c in re.findall(r"`(scripts/initialize-project [^`]*)`", self.text) if "--config" in c]
+
+    def test_every_generating_command_carries_the_flag(self):
+        runs = self.runs()
         for command in runs:
             self.assertIn("--template-commit <sha>", command)
-        self.assertTrue(any("--dry-run" in c for c in runs))
+        self.assertTrue(any("--dry-run" in c for c in runs), runs)
 
-    def test_it_says_where_the_sha_comes_from_and_that_it_is_not_guessed(self):
-        self.assertRegex(self.text, r"40-hex commit of the template release tag")
-        self.assertIn("git rev-parse v<version>^{commit}", self.text)
-        self.assertRegex(self.text, r"The user names it; never guess one")
+    def test_the_real_run_is_a_command_without_dry_run_that_carries_the_flag(self):
+        real = [c for c in self.runs() if "--dry-run" not in c]
+        self.assertTrue(real, "a command without --dry-run is named in backticks")
+        self.assertTrue(all("--template-commit <sha>" in c for c in real), real)
+        steps = self.text.split("## Steps", 1)[1].split("## Reads", 1)[0]
+        step2 = next(line for line in steps.splitlines() if line.startswith("2. "))
+        self.assertTrue(any(c in step2 for c in real), step2)
+
+    def test_the_input_line_names_the_commit_and_the_sha_has_a_route_from_the_project(self):
+        paragraph = self.text.split("# Initialize the project", 1)[1].strip().split("\n\n", 1)[0]
+        self.assertIn("Inputs", paragraph)
+        self.assertIn("template commit", paragraph)
+        self.assertIn("<template-repo", self.text)
+        self.assertNotIn("git rev-parse", self.text)  # the project has no template history to run it in
 
     def test_the_flag_exists_in_the_script(self):
         self.assertIn('"--template-commit"', (ROOT / "scripts" / "initialize-project").read_text(encoding="utf-8"))
@@ -194,22 +205,31 @@ class DraftPrComesAfterACommitAndPush(unittest.TestCase):
     """GitHub may refuse a draft PR for a branch with no commit ahead of the base: start-cr, implement-approved-cr and CLAUDE.md
     all put a commit and a push before `gh pr create`."""
 
-    def test_implement_approved_cr_pushes_before_it_opens_the_pr(self):
-        text = (SKILLS / "implement-approved-cr" / "SKILL.md").read_text(encoding="utf-8")
-        push = text.index("git push -u origin impl/CR-<n>-<slug>")
-        self.assertLess(text.index("git switch -c"), push)
-        self.assertLess(push, text.index("gh pr create --draft"))
-        self.assertRegex(text, r"first commit")
+    def assert_commit_then_push_then_pr(self, text, what):
+        pr = text.index("gh pr create")
+        commit, push = text.find("commit"), text.find("push")
+        self.assertTrue(0 <= commit < push < pr, f"{what}: commit, then push, then gh pr create")
 
-    def test_start_cr_keeps_its_order(self):
-        text = (SKILLS / "start-cr" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertRegex(text, r"commit, push, and open a draft PR")
+    def steps(self, skill):
+        return (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8").split("## Steps", 1)[1].split("## Reads", 1)[0]
 
-    def test_claude_md_says_the_commit_and_push_come_first(self):
+    def test_implement_approved_cr_commits_and_pushes_before_it_opens_the_pr(self):
+        steps = self.steps("implement-approved-cr")
+        self.assert_commit_then_push_then_pr(steps, "implement-approved-cr")
+        self.assertLess(steps.index("git switch -c"), steps.index("git push -u origin impl/CR-<n>-<slug>"))
+
+    def test_implement_approved_cr_ticks_the_first_item_after_the_pr_exists(self):
+        steps = self.steps("implement-approved-cr")
+        self.assertLess(steps.index("gh pr create --draft"), steps.index("scripts/pr-checkpoint tick 1"))
+        self.assertLess(steps.index("scripts/pr-checkpoint tick 1"), steps.index("scripts/pr-checkpoint ready"))
+
+    def test_start_cr_commits_and_pushes_before_it_opens_the_pr(self):
+        self.assert_commit_then_push_then_pr(self.steps("start-cr"), "start-cr")
+
+    def test_claude_md_puts_the_commit_and_push_before_the_draft_pr(self):
         text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
         line = next(line for line in text.splitlines() if "draft PR early" in line)
-        self.assertRegex(line, r"only after the branch has a commit and is pushed")
-        self.assertRegex(line, r"may refuse one without a commit ahead of the base")
+        self.assert_commit_then_push_then_pr(line.split("**draft PR early**", 1)[1], "CLAUDE.md")
 
 
 class StartCrLabelsOnlyAfterConfirmation(unittest.TestCase):
