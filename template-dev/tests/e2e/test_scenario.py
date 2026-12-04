@@ -125,7 +125,7 @@ class CopyEditsTest(unittest.TestCase):
         self.before = helpers.snapshot(self.tree)
 
     def apply(self, edits=None, values=None):
-        return e2e_scenario.apply_edits(self.tree, edits or self.data["copy"]["edit"], values or h.VALUES)
+        return e2e_scenario.apply_edits(self.tree, edits or self.data["copy"]["edit"], values or h.copy_values(self.data))
 
     def test_the_edits_change_exactly_the_declared_paths(self):
         declared = e2e_scenario.edited_paths(self.data["copy"]["edit"])
@@ -136,16 +136,27 @@ class CopyEditsTest(unittest.TestCase):
         self.assertEqual(set(after), set(self.before))
 
     def test_each_edit_changes_its_file_and_keeps_the_mode(self):
-        modes = {rel: os.stat(self.tree / rel).st_mode for rel in e2e_scenario.edited_paths(self.data["copy"]["edit"])}
-        self.apply()
+        edits = self.data["copy"]["edit"]
+        modes = {rel: os.stat(self.tree / rel).st_mode for rel in e2e_scenario.edited_paths(edits)}
+        for number, edit in enumerate(edits):
+            with self.subTest(number=number + 1, path=edit["path"]):
+                before = (self.tree / edit["path"]).read_bytes()
+                e2e_scenario.apply_edits(self.tree, [edit], h.copy_values(self.data))
+                self.assertNotEqual((self.tree / edit["path"]).read_bytes(), before)
         for rel, mode in modes.items():
             self.assertEqual(os.stat(self.tree / rel).st_mode, mode, rel)
 
-    def test_the_manifest_version_is_the_first_version_and_the_tag_name_follows(self):
+    def test_the_manifest_version_comes_from_first_version_and_the_second_from_the_release(self):
+        self.assertEqual(h.copy_values(self.data)["version"], self.data["copy"]["first_version"])
+        self.assertEqual(h.release_values(self.data)["version"], self.data["release"]["version"])
         self.apply()
         manifest = (self.tree / e2e_scenario.MANIFEST).read_text(encoding="utf-8")
         self.assertIn(f'\nversion = "{self.data["copy"]["first_version"]}"\n', manifest)
-        self.assertEqual(h.VALUES["version"], self.data["copy"]["first_version"])
+        self.assertNotIn(f'version = "{self.data["release"]["version"]}"', manifest)
+        # a version that is not the scenario's is a different file: nothing else writes the line
+        other = {**h.copy_values(self.data), "version": "9.9.9"}
+        e2e_scenario.apply_edits(self.tree, [self.data["copy"]["edit"][0]], other)
+        self.assertIn('\nversion = "9.9.9"\n', (self.tree / e2e_scenario.MANIFEST).read_text(encoding="utf-8"))
 
     def test_no_identity_file_keeps_a_production_login_or_id(self):
         production = production_values(self.tree)
@@ -176,7 +187,7 @@ class CopyEditsTest(unittest.TestCase):
                                              (r"  owner: .*", "  owner: \"{owner}\"", "nothing")):
             with self.subTest(pattern=pattern), self.assertRaises(e2e_scenario.ScenarioError) as caught:
                 text = (self.tree / "config" / "project.yaml").read_text(encoding="utf-8")
-                self.apply(edit(pattern, with_text), {**h.VALUES, "owner": re.search(r'  owner: "(.*)"', text).group(1)})
+                self.apply(edit(pattern, with_text), {**h.copy_values(self.data), "owner": re.search(r'  owner: "(.*)"', text).group(1)})
             self.assertIn(fragment, str(caught.exception))
 
     def test_a_missing_value_and_a_missing_file_are_refused(self):
@@ -195,10 +206,46 @@ class CopyEditsTest(unittest.TestCase):
 
     def test_the_release_edits_apply_to_the_copy(self):
         self.apply()
-        changed = e2e_scenario.apply_edits(self.tree, self.data["release"]["edit"], {**h.VALUES, "version": self.data["release"]["version"]})
+        changed = e2e_scenario.apply_edits(self.tree, self.data["release"]["edit"], h.release_values(self.data))
         self.assertEqual(changed, e2e_scenario.edited_paths(self.data["release"]["edit"]))
         manifest = (self.tree / e2e_scenario.MANIFEST).read_text(encoding="utf-8")
         self.assertIn(f'\nversion = "{self.data["release"]["version"]}"\n', manifest)
+
+    def test_a_link_on_the_path_is_refused_and_nothing_outside_the_tree_is_written(self):
+        outside = Path(self.tmp.name) / "outside"
+        outside.mkdir()
+        (outside / "f.txt").write_text("line\n", encoding="utf-8")
+        (self.tree / "link").symlink_to(outside, target_is_directory=True)
+        (self.tree / "filelink").symlink_to(outside / "f.txt")
+        (self.tree / "real").mkdir()
+        (self.tree / "real" / "inner").symlink_to(outside, target_is_directory=True)
+        for rel in ("link/f.txt", "filelink", "real/inner/f.txt"):
+            with self.subTest(path=rel), self.assertRaises(e2e_scenario.ScenarioError) as caught:
+                e2e_scenario.apply_edits(self.tree, [{"path": rel, "kind": "append-line", "line": "x", "role": "overwritten"}], {})
+            self.assertIn("link", str(caught.exception))
+        self.assertEqual((outside / "f.txt").read_text(encoding="utf-8"), "line\n")
+
+    def test_a_value_that_is_not_what_its_name_allows_is_refused(self):
+        edit = [self.data["copy"]["edit"][2]]  # the owner line of config/project.yaml
+        before = (self.tree / "config" / "project.yaml").read_bytes()
+        bad = ['a"\n  approver_login: "evil', "a\nb", "a\x00b", 'a"b', "a\\b", "", "a b", "-a", "a" * 40, "a/b"]
+        for value in bad:
+            with self.subTest(value=value), self.assertRaises(e2e_scenario.ScenarioError):
+                self.apply(edit, {**h.copy_values(self.data), "owner": value})
+        for name, value in (("approver_id", "12\n"), ("approver_id", "0"), ("approver_id", "1x"), ("version", "1.2"), ("version", "1.2.3\n"),
+                            ("approver_login", "a\n"), ("machine_login", 'x"')):
+            with self.subTest(name=name, value=value), self.assertRaises(e2e_scenario.ScenarioError):
+                e2e_scenario.substitute("{%s}" % name, {name: value}, e2e_scenario.COPY_VALUES)
+        self.assertEqual((self.tree / "config" / "project.yaml").read_bytes(), before)
+
+    def test_the_values_of_the_forms_are_checked_too(self):
+        good = {"config": "/tmp/x/config.toml", "commit": "0" * 40, "item": "1", "pr": "12", "thread": "PRRT_a1", "tag": "v0.0.2"}
+        for name, value in good.items():
+            self.assertEqual(e2e_scenario.substitute("{%s}" % name, good, e2e_scenario.FORM_VALUES), value)
+        for name, value in (("commit", "0" * 39), ("commit", "G" * 40), ("pr", "0"), ("pr", "1 2"), ("thread", "x"), ("tag", "0.0.2"),
+                            ("tag", "v0.0.2\n"), ("config", "a\nb"), ("item", 'a"b'), ("item", "")):
+            with self.subTest(name=name, value=value), self.assertRaises(e2e_scenario.ScenarioError):
+                e2e_scenario.substitute("{%s}" % name, {**good, name: value}, e2e_scenario.FORM_VALUES)
 
 
 if __name__ == "__main__":

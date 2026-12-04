@@ -17,7 +17,6 @@ GRAMMAR = ROOT / "template-dev" / "e2e" / "gh-grammar.toml"
 
 # Documentation-style values for the placeholders of a run; the real ones are typed at prompts in the platform repository's script.
 VALUES = {
-    "version": "0.0.1",
     "owner": "example-owner",
     "approver_login": "example-approver",
     "approver_id": "4242",
@@ -31,3 +30,12 @@ def scenario():
 
 def grammar():
     return gh_scan.load_grammar(GRAMMAR)
+
+
+def copy_values(data):
+    """The values of the first copy: `version` is the scenario's own `copy.first_version`, so the edit and the tag cannot drift apart."""
+    return {**VALUES, "version": data["copy"]["first_version"]}
+
+
+def release_values(data):
+    return {**VALUES, "version": data["release"]["version"]}

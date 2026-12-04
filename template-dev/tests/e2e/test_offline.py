@@ -82,7 +82,7 @@ class Story:
     def run(self):
         data, scratch = self.data, self.scratch
         first, second = data["copy"]["first_version"], data["release"]["version"]
-        values = {**h.VALUES, "version": first}
+        values = h.copy_values(data)
 
         # the copy: this checkout with the declared edits, version 0.0.1, tagged
         self.remotes = scratch / "remotes"
@@ -124,7 +124,7 @@ class Story:
         self.git("merge", "-q", "--ff-only", violation["branch"])
 
         # the second release, made after the project exists
-        e2e_scenario.apply_edits(self.copy, data["release"]["edit"], {**h.VALUES, "version": second})
+        e2e_scenario.apply_edits(self.copy, data["release"]["edit"], h.release_values(data))
         second_commit = fx.commit(self.copy, "second release")
         fx.set_tag(self.copy, f"v{second}", second_commit)
         self.results["second_commit"] = second_commit

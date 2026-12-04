@@ -209,13 +209,37 @@ def load(path):
     return validate(data)
 
 
+_LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
+_SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+_TEXT = r"[^\x00-\x1f\x7f\"\\]"
+# What a value may be, per placeholder. A value that does not match is refused: no line break, NUL, quote, or backslash reaches a file or a
+# command line, so a value cannot add a line to a configuration file or end a quoted string.
+VALUE_PATTERNS = {
+    "version": _SEMVER,
+    "owner": _LOGIN,
+    "approver_login": _LOGIN,
+    "machine_login": _LOGIN,
+    "approver_id": r"[1-9][0-9]{0,18}",
+    "config": _TEXT + "{1,500}",
+    "commit": r"[0-9a-f]{40}",
+    "item": _TEXT + "{1,200}",
+    "pr": r"[1-9][0-9]{0,8}",
+    "thread": r"PRRT_[A-Za-z0-9_-]{1,90}",
+    "tag": "v" + _SEMVER,
+    "path": r"[A-Za-z0-9._/-]{1,200}",
+}
+
+
 def substitute(text, values, allowed):
-    """Replace each `{name}` of `allowed` with its value; a name without a value is an error."""
+    """Replace each `{name}` of `allowed` with its value; a name without a value, or with a value its pattern refuses, is an error."""
     def one(match):
         name = match.group(1)
         if name not in allowed or name not in values:
             _fail("placeholder", f"no value for {{{name}}}")
-        return str(values[name])
+        value = str(values[name])
+        if not re.fullmatch(VALUE_PATTERNS[name], value):
+            _fail("placeholder", f"the value of {{{name}}} is not of the form that the name allows")
+        return value
     return _PLACEHOLDER.sub(one, text)
 
 
@@ -228,15 +252,30 @@ def edited_paths(edits):
     return sorted({edit["path"] for edit in edits})
 
 
+def _file_in_tree(root, rel, where):
+    """The regular file `rel` below `root`. No component below the root may be a link, and the resolved path must stay inside the root."""
+    current = root
+    for part in rel.split("/"):
+        current = current / part
+        if current.is_symlink():
+            _fail(where, "a link is on the path")
+    if not current.is_file():
+        _fail(where, "is not a regular file")
+    try:
+        current.resolve().relative_to(root.resolve())
+    except ValueError:
+        _fail(where, "resolves outside the tree")
+    return current
+
+
 def apply_edits(tree, edits, values):
     """Apply the edits to the files of `tree` in order. A replace-line pattern must match exactly one whole line; an append-line adds one
-    line at the end of a file that ends with a line break. File modes are kept. Returns the sorted list of changed paths."""
+    line at the end of a file that ends with a line break. A link among the components of a path below the root is refused, and so is a path
+    that resolves outside the root. File modes are kept. Placeholder values must match `VALUE_PATTERNS`. Returns the sorted changed paths."""
     root = Path(tree)
     for number, edit in enumerate(edits, start=1):
         where = f"edit[{number}] {edit['path']}"
-        path = root / edit["path"]
-        if path.is_symlink() or not path.is_file():
-            _fail(where, "is not a regular file")
+        path = _file_in_tree(root, edit["path"], where)
         try:
             text = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
