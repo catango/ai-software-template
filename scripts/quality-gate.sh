@@ -6,6 +6,9 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 CHECK_DIR="$ROOT/scripts/checks"
 MAX_FINDINGS=20
+# In GitHub Actions each finding is also written as an error annotation, at most this many per run (GitHub shows only a few
+# per step); stdout and the step summary stay complete.
+MAX_ANNOTATIONS=10
 
 usage() {
   cat <<'USAGE'
@@ -18,6 +21,9 @@ Usage: scripts/quality-gate.sh [--list] [--only ID[,ID...]] [--skip ID[,ID...]]
                base commit that the checks read their policy inputs from (GATE_BASE_REF)
   --strict     a missing tool is an error (exit 3); CI always passes this
   --verbose    print every finding instead of the first 20 per check
+
+With GITHUB_ACTIONS=true each printed finding is also written as an error annotation (the first 10 of a run, then one warning
+that says how many were left out); outside Actions nothing but the findings is printed.
 
 A check sees every tracked file except the inputs of tests (tests/*/fixtures/); one that declares "# scope: all" in its header
 sees those too (public-repo-hygiene: a token in a fixture is still a token).
@@ -157,8 +163,43 @@ emit_files() { # emit_files SCOPE
 }
 
 # Findings are untrusted text (paths, tool messages): drop control characters and neutralise
-# the "::" sequence so a finding cannot forge a GitHub Actions workflow command.
-sanitize() { LC_ALL=C sed -e 's/[[:cntrl:]]//g' -e 's/::/: :/g'; }
+# the "::" sequence (repeatedly, so ":::" leaves none) so a finding cannot forge a GitHub Actions workflow command.
+sanitize() { LC_ALL=C sed -e 's/[[:cntrl:]]//g' -e ':again' -e 's/::/: :/g' -e 't again'; }
+
+# Annotations (GitHub Actions only). A finding is already sanitized: no control character, no "::". The workflow-command escapes
+# are still applied, so the text cannot change what the runner reads: "%" first, then CR and LF; in a property also ":" and ",".
+escape_data() {
+  local s=$1
+  s=${s//'%'/'%25'}
+  s=${s//$'\r'/'%0D'}
+  s=${s//$'\n'/'%0A'}
+  printf '%s' "$s"
+}
+escape_property() {
+  local s
+  s=$(escape_data "$1")
+  s=${s//':'/'%3A'}
+  s=${s//','/'%2C'}
+  printf '%s' "$s"
+}
+ANNOTATING=0
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then ANNOTATING=1; fi
+ANNOTATED=0 UNANNOTATED=0
+location_re='^([^:]+):([0-9]{1,9}): '
+# annotate FINDING: the whole finding is the message; "<path>:<n>: " at its start also sets file and line.
+annotate() {
+  [[ $ANNOTATING -eq 1 ]] || return 0
+  if [[ $ANNOTATED -ge $MAX_ANNOTATIONS ]]; then
+    UNANNOTATED=$((UNANNOTATED + 1))
+    return 0
+  fi
+  ANNOTATED=$((ANNOTATED + 1))
+  if [[ $1 =~ $location_re ]]; then
+    printf '::error file=%s,line=%s::%s\n' "$(escape_property "${BASH_REMATCH[1]}")" "${BASH_REMATCH[2]}" "$(escape_data "$1")"
+  else
+    printf '::error::%s\n' "$(escape_data "$1")"
+  fi
+}
 
 FAILED=0 PASSED=0 SKIPPED=0
 MISSING=()
@@ -203,14 +244,20 @@ for i in "${!IDS[@]}"; do
       for ((n = 0; n < shown; n++)); do
         printf '  %s\n' "${found[$n]}"
         DETAILS+=("    ${found[$n]}")
+        annotate "${found[$n]}"
       done
       if [[ $shown -lt $total ]]; then
+        if [[ $ANNOTATING -eq 1 ]]; then UNANNOTATED=$((UNANNOTATED + total - shown)); fi
         printf '  ... %d more (use --verbose)\n' "$((total - shown))"
         DETAILS+=("    ... $((total - shown)) more (use --verbose)")
       fi
       ;;
   esac
 done
+
+if [[ $UNANNOTATED -gt 0 ]]; then
+  printf '::warning::quality-gate: %d findings have no annotation (see the log and the step summary)\n' "$UNANNOTATED"
+fi
 
 summary=$(printf 'quality-gate: %d failed, %d passed, %d skipped' "$FAILED" "$PASSED" "$SKIPPED")
 printf '%s\n' "$summary"

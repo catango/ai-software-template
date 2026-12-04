@@ -59,8 +59,10 @@ class Story:
         env.update(extra)
         return env
 
-    def gate(self, *args, head_ref=None):
+    def gate(self, *args, head_ref=None, actions=False):
         extra = {"GATE_HEAD_REF": head_ref} if head_ref else {}
+        if actions:
+            extra["GITHUB_ACTIONS"] = "true"  # as in CI: the gate also writes the annotations that the platform's S7.2 reads
         done = subprocess.run(["./scripts/quality-gate.sh", "--strict", *args], cwd=self.tree, capture_output=True, text=True, env=self.env(**extra))
         failed = set(re.findall(r"^FAIL (\S+)", done.stdout, re.M))
         return {"rc": done.returncode, "out": done.stdout, "err": done.stderr, "failed": failed}
@@ -114,7 +116,7 @@ class Story:
         self.git("checkout", "-q", "-b", violation["branch"])
         fx.edit(self.tree, violation["path"], lambda text: text + violation["add_line"] + "\n")
         fx.commit(self.tree, "change an owned file")
-        self.results["violation"] = self.gate("--base", "main", head_ref=violation["branch"])
+        self.results["violation"] = self.gate("--base", "main", head_ref=violation["branch"], actions=True)
         entry = (f'\n[[override]]\npath = "{violation["path"]}"\nreason = "{violation["override_reason"]}"\n'
                  f'pr = "{e2e_scenario.substitute(violation["override_pr"], {"pr": PR_NUMBER}, ("pr",))}"\n')
         fx.write(self.tree, ".template/overrides.toml", entry)
@@ -200,6 +202,12 @@ class ScenarioOfflineTest(unittest.TestCase):
         self.assertEqual(result["failed"], {violation["check"]}, result["out"][-1500:])
         message = e2e_scenario.substitute(violation["expected_message"], {"path": violation["path"]}, ("path",))
         self.assertIn(message, result["out"])
+
+    def test_the_known_violation_is_also_an_annotation_of_the_gate_in_actions(self):
+        violation, result = self.data["violation"], self.r["violation"]
+        message = e2e_scenario.substitute(violation["expected_message"], {"path": violation["path"]}, ("path",))
+        self.assertIn(f"::error file={violation['path']},line=1::{message}\n", result["out"], result["out"][-1500:])
+        self.assertEqual(result["out"].count("::error"), 1, "one finding, one annotation")
 
     def test_the_override_entry_clears_the_violation(self):
         self.assertGatePassed(self.r["override"], "gate with the override")
