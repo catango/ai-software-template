@@ -35,28 +35,48 @@ placeholders. Placeholders are `{name}` and are replaced by the engine; a brace 
 | `expected_sync` | `overwritten`, `overrides_honoured`, `seeded_files_changed` | What `template-sync --to` prints for the release (T-31). Checked against the edits: `overwritten` is the overwritten file and the manifest, `overrides_honoured` is the violation's file, no seeded file |
 | `[[form]]` | `id`, `script`, `args` | An argument form in which the run starts one of `initialize-project`, `pr-body`, `pr-checkpoint`, `review-threads`, `template-sync`. Placeholders: `{config}` `{commit}` `{item}` `{pr}` `{thread}` `{tag}` |
 
-The edit engine (`apply_edits`) keeps file modes (so scripts stay executable), refuses a link, a missing file, a file that is not UTF-8, and
-a pattern that matches no line or more than one. The engine of the platform repository has a loader of its own that follows this table;
-`test_scenario.py` holds this one to it.
+The edit engine (`apply_edits`) keeps file modes (so scripts stay executable) and refuses: a missing file, a file that is not UTF-8, a pattern
+that matches no line or more than one, an edit that changes nothing, a **link among any component of a path below the root** (also a link to a
+directory in the middle), and a path that resolves outside the root. A placeholder value must match the pattern of its name
+(`VALUE_PATTERNS`): a login is a GitHub login, `approver_id` and `pr` are numbers, `version` and `tag` are semantic versions, `commit` is 40
+hexadecimal characters, `thread` is a review thread ID, `config`, `item`, and `path` hold no control character, quote, or backslash. A value
+with a line break, a NUL, or a quote is refused, so a value cannot add a line to `config/project.yaml`. The engine of the platform repository
+has a loader of its own that follows this table; `test_scenario.py` holds this one to it.
 
 ## The `gh` grammar and the static scan
 
 `gh-grammar.toml` lists the argument forms of `gh` that the scripts use, after `gh`: a read `api <path>`, a write
 `api -X <POST|PATCH> <path> --input -`, a field write `api -X POST <path> -f <key=value>`, and `api graphql -f query=<literal>` followed by any
 number of `-f` and `-F` fields. A path starts with `repos/`, has no host, no leading slash, and no `.` or `..` segment. A GraphQL document is a
-string literal and no field key is computed. Everything else is refused. It is the template's copy of the grammar of the `gh` stand-in
-(design 15.3, Q25).
+string literal and no field key is computed. A `-F` (typed) value may not start with `@`, because `gh` reads a local file for `-F key=@file`; the
+scripts pass numbers. Everything else is refused. It is the template's copy of the grammar of the `gh` stand-in (design 15.3, Q25).
 
-`gh_scan.scan` reads every Python and shell file under `scripts/`. It finds each list literal that starts with `"gh"`, reads strings as
-themselves and each computed part as a hole, follows `argv += [...]` pieces, and requires every variant to match a form. It refuses what it
-cannot read (a starred element, the string bound to a name, `append` or `extend` on the list, a file that does not parse) and any `gh`
-command in a shell script. A finding is `path:line: message` and names no argument text. The test also requires that **every form of the
-grammar is used** by some script, so the grammar is no wider than the scripts. The scan stops where the gate check `forbidden-api` takes
-over: that check judges what a call may do, this one whether the stand-in could carry it.
+`gh_scan.scan` reads every file under `scripts/`. Python is parsed. The scan finds each list literal that starts with `"gh"`, reads strings
+as themselves and each computed part as a hole, follows `argv += [...]` pieces, and requires every variant to match a form. It refuses what it
+cannot follow, with a finding that names the file and line and no argument text:
+
+| Refused | Examples |
+|---|---|
+| An argument list that is not a call argument or the value of an assignment to a name | concatenated (`[...] + opts`), starred, returned, nested in a list |
+| A name that holds such a list and is used in any other way | rebound (`argv = argv + [...]`, `argv = [*argv]`), a loop target, deleted, indexed, copied, `append`, `extend`, returned, starred. Several `gh` literals assigned to one name (the two branches of an `if`) are allowed |
+| The string `gh` anywhere else that can make a command | at a position other than the first (`["timeout", "30", "gh", ...]`), bound to a name, concatenated, returned. A comparison, a call argument (`shutil.which("gh")`), and a dictionary entry are not commands |
+| A `gh` command in text that reaches a shell | `os.system`, `os.popen`, a call with `shell=True`, a list that starts with `sh` or `bash`; and such a command that is computed |
+| A starred element, a file that does not parse | |
+| A `gh` command in a shell or awk script | |
+| A file the scan cannot read | a link (to a file or a directory), a file that is not UTF-8, a file that is not regular, a file of another kind |
+
+The kinds the scan reads are Python (`.py` or a Python shebang), shell (`.sh` or a shell shebang), and awk (`.awk`, read like shell). `scripts/`
+holds one more kind that is legitimate: `.toml` data (`checks/forbidden-api.toml`, the lists of the gate check `forbidden-api`), which holds
+commands as data and is skipped. `test_gh_scan_strict.py` pins that the real tree has no link and no other kind, so a new kind makes the test
+fail until the scan learns it. The test also requires that **every form of the grammar is used** by some script, so the grammar is no wider
+than the scripts. The scan stops where the gate check `forbidden-api` takes over: that check judges what a call may do, this one whether the
+stand-in could carry it.
 
 **Moving the pin** (a change PR of the platform repository, design 15.2): compare this file with the stand-in's grammar there, form by form
-(`id`, `argv`, `more`, and the three patterns and the method list), and record the comparison in the PR. A difference in either direction is a defect: a
-form the stand-in lacks fails the run, a form the scripts do not use is a hole in the stand-in.
+(`id`, `argv`, `more`), and the four patterns (`path`, `field`, `typed`, `query`) and the method list of `kind`, and record the comparison in the
+PR. A difference in either direction is a defect: a form the stand-in lacks fails the run, a form the scripts do not use is a hole in the
+stand-in. The `typed` pattern (no leading `@`) is a safety rule, not a convenience: a stand-in that accepts `-F key=@file` would let a script
+make `gh` read a local file.
 
 ## What the end-to-end run relies on
 
