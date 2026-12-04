@@ -11,8 +11,10 @@ Script: `scripts/initialize-project --config <file> --template-commit <sha>`. It
 
 `<sha>` is the 40-hex commit of the template release tag the copy was made from (`version` in `.template/manifest.toml`). This
 project has no template history, so the user looks it up and gives it: on the release page of `<template-repo>`, or with
-`git ls-remote <template-repo-url> 'refs/tags/v<version>^{}'` (the line of the tag itself when the tag is not annotated). Without it
-`.template/state.toml` records no commit and a later `template-sync` to the same version is refused.
+`git ls-remote <template-repo-url> 'refs/tags/v<version>*'`. Of the lines whose ref is exactly `refs/tags/v<version>` or
+`refs/tags/v<version>^{}`, take the `^{}` line when there is one (an annotated tag), otherwise the tag line (a lightweight tag). The
+sha is the 40-hex value at the start of the line. Without it `.template/state.toml` records no commit and a later `template-sync` to
+the same version is refused.
 
 ## Steps
 

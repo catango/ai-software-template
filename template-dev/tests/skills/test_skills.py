@@ -197,6 +197,42 @@ class InitializeProjectRecordsTheTemplateCommit(unittest.TestCase):
         self.assertIn("<template-repo", self.text)
         self.assertNotIn("git rev-parse", self.text)  # the project has no template history to run it in
 
+    def test_the_ls_remote_pattern_matches_lightweight_and_annotated_tags(self):
+        """A pattern that ends in `^{}` matches nothing for a lightweight tag; the pattern must end in `*` and the Skill must name
+        both lines of the output (the peeled `^{}` line and the plain tag line)."""
+        commands = re.findall(r"`git ls-remote (\S+) '([^']*)'`", self.text)
+        self.assertEqual(len(commands), 1, commands)
+        url, pattern = commands[0]
+        self.assertEqual(url, "<template-repo-url>")
+        self.assertTrue(pattern.startswith("refs/tags/v<version>") and pattern.endswith("*"), pattern)
+        self.assertNotIn("^{}", pattern)
+        rest = self.text.replace(commands[0][1], "")
+        self.assertIn("`^{}`", rest)
+        self.assertIn("refs/tags/v<version>", rest)
+
+    def test_the_ls_remote_pattern_really_returns_the_tag_line_of_a_lightweight_tag(self):
+        import shutil
+        import subprocess
+        import tempfile
+        if shutil.which("git") is None:
+            self.skipTest("git is not installed")
+        pattern = re.search(r"`git ls-remote \S+ '([^']*)'`", self.text).group(1).replace("<version>", "9.9.9")
+        with tempfile.TemporaryDirectory() as tmp:
+            who = "@".join(("t", "example.invalid"))  # built at run time: no address-shaped literal in the file
+            env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "PATH": os.environ["PATH"],
+                   "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": who, "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": who}
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=tmp, env=env, check=True, capture_output=True, text=True).stdout
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "x")
+            sha = git("rev-parse", "HEAD").strip()
+            git("tag", "v9.9.9")
+            lines = git("ls-remote", ".", pattern).splitlines()
+            self.assertEqual([line.split("\t") for line in lines], [[sha, "refs/tags/v9.9.9"]])
+            self.assertEqual(git("ls-remote", ".", "refs/tags/v9.9.9^{}"), "")
+
     def test_the_flag_exists_in_the_script(self):
         self.assertIn('"--template-commit"', (ROOT / "scripts" / "initialize-project").read_text(encoding="utf-8"))
 
