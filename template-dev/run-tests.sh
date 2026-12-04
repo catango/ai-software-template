@@ -6,7 +6,7 @@ set -euo pipefail
 # manifest  T-1 and the generation part of T-2
 # leak      T-15 and the scan part of T-21
 # engine    the install engine and the CI manifest (T-14: both architectures, checksums)
-# ci        the CI matrix, the `not run` summary, and the private-flag condition (T-3, gate part)
+# ci        the CI matrix, the `not run` summary, and the private-flag condition (T-3, gate part); the gate's annotations in Actions
 # skills    the fixture tests of scripts/pr-contract and its rules (T-8, T-20), and of the Skill scripts and the six Skills (T-12, T-13:
 #           pr-checkpoint, cr-context with cr-preflight, cr-criteria); later rows add their script tests to tests/skills/
 # instructions  T-4, T-5, T-6, T-22 on the template and on generated trees (the checks' fixtures are in `gate`)
@@ -37,7 +37,7 @@ unit() { (cd "$here/tests" && python3 -B -s -m unittest "$@"); }
 case "$target" in
   manifest) unit test_manifest ;;
   leak) unit test_leak ;;
-  ci) unit test_ci ;;
+  ci) unit test_ci test_gate_annotations ;;
   instructions) unit test_instructions ;;
   dry-run) unit test_dry_run ;;
   engine) (cd "$here/tests/toolchain" && python3 -B -s -m unittest discover -s . -p 'test_*.py') ;;
@@ -46,7 +46,7 @@ case "$target" in
   e2e) e2e_tests ;;
   gate) "$here/../tests/quality-gate/run.sh" ;;
   all)
-    unit test_manifest test_leak test_ci test_instructions test_dry_run
+    unit test_manifest test_leak test_ci test_gate_annotations test_instructions test_dry_run
     (cd "$here/tests/toolchain" && python3 -B -s -m unittest discover -s . -p 'test_*.py')
     skills
     sync_tests

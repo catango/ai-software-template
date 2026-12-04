@@ -92,6 +92,7 @@ Each row is pinned by the test named, so a template change that breaks the run f
 | `quality-gate.sh --strict` passes on a generated tree; a run with `--base main` judges a branch | `test_offline.py` |
 | `owned-drift` fails an edit of an owned file with `<path>:1: owned file changed without an entry in .template/overrides.toml`, and only that check fails; `.template/overrides.toml` does not exist after `initialize-project`, the project creates it with `path`, `reason`, `pr` | `test_offline.py` |
 | `template-sync` from a tag: `--check` says `behind by 1 release`; the plan lists `Owned files changed by the template` and `Overrides honoured`; the branch is `template-sync/v<version>`; the branch changes the overwritten files and `.template/state.toml` only; the gate passes on it with `GATE_HEAD_REF`; a second run says `Nothing to do`; a downgrade exits 1 with `downgrade` | `test_offline.py` |
+| In GitHub Actions the gate also writes each finding as an error annotation of the job that runs it: `::error file=<path>,line=1::<path>:1: owned file changed without an entry in .template/overrides.toml`; the real run (S7.2) reads it from the check-run annotations of the leg `quality-gate-<arch>` (the job `quality-gate` only aggregates: it has no per-finding annotation, only the runner's generic "Process completed with exit code 1."), comparing the annotation's message with the full text of `expected_message` | `test_offline.py` (the line), `test_gate_annotations.py` (the format, escaping, cap); the platform run itself is not verified here |
 | The `gh` argument forms of `scripts/` are in the grammar | `test_gh_scan.py` |
 
 Where the run starts `template-sync` against GitHub it gives no option; the offline test uses the repository's own `--fixture DIR` and local
@@ -138,5 +139,5 @@ needs; the first two ask the engine (plan row 11) and the design to agree with t
 ## Not verified here
 
 The real `gh`, GitHub, and anything with a token (design 15.1 and 15.9, "what only the real run shows"); the grammar's agreement with the
-stand-in, which does not exist until plan row 11; the platform repository's loader of this file. The `arm64` leg of `e2e-offline` runs only
+stand-in, which does not exist until plan row 11; the platform repository's loader of this file; that GitHub turns the gate's `::error` line into an annotation that the check-runs endpoint returns (S7.2). The `arm64` leg of `e2e-offline` runs only
 in CI.
