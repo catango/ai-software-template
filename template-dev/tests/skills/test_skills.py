@@ -166,6 +166,108 @@ class InitializeProjectCreatesNothingOnGitHub(unittest.TestCase):
         self.assertNotRegex(text, r"gh (label|repo|ruleset|api)")
 
 
+class InitializeProjectRecordsTheTemplateCommit(unittest.TestCase):
+    """The generating command of the Skill carries --template-commit: without it state.toml has no commit and a later template-sync
+    to the same version is refused."""
+
+    def setUp(self):
+        self.text = (SKILLS / "initialize-project" / "SKILL.md").read_text(encoding="utf-8")
+
+    def runs(self):
+        return [c for c in re.findall(r"`(scripts/initialize-project [^`]*)`", self.text) if "--config" in c]
+
+    def test_every_generating_command_carries_the_flag(self):
+        runs = self.runs()
+        for command in runs:
+            self.assertIn("--template-commit <sha>", command)
+        self.assertTrue(any("--dry-run" in c for c in runs), runs)
+
+    def test_the_real_run_is_a_command_without_dry_run_that_carries_the_flag(self):
+        real = [c for c in self.runs() if "--dry-run" not in c]
+        self.assertTrue(real, "a command without --dry-run is named in backticks")
+        self.assertTrue(all("--template-commit <sha>" in c for c in real), real)
+        steps = self.text.split("## Steps", 1)[1].split("## Reads", 1)[0]
+        step2 = next(line for line in steps.splitlines() if line.startswith("2. "))
+        self.assertTrue(any(c in step2 for c in real), step2)
+
+    def test_the_input_line_names_the_commit_and_the_sha_has_a_route_from_the_project(self):
+        paragraph = self.text.split("# Initialize the project", 1)[1].strip().split("\n\n", 1)[0]
+        self.assertIn("Inputs", paragraph)
+        self.assertIn("template commit", paragraph)
+        self.assertIn("<template-repo", self.text)
+        self.assertNotIn("git rev-parse", self.text)  # the project has no template history to run it in
+
+    def test_the_ls_remote_pattern_matches_lightweight_and_annotated_tags(self):
+        """A pattern that ends in `^{}` matches nothing for a lightweight tag; the pattern must end in `*` and the Skill must name
+        both lines of the output (the peeled `^{}` line and the plain tag line)."""
+        commands = re.findall(r"`git ls-remote (\S+) '([^']*)'`", self.text)
+        self.assertEqual(len(commands), 1, commands)
+        url, pattern = commands[0]
+        self.assertEqual(url, "<template-repo-url>")
+        self.assertTrue(pattern.startswith("refs/tags/v<version>") and pattern.endswith("*"), pattern)
+        self.assertNotIn("^{}", pattern)
+        rest = self.text.replace(commands[0][1], "")
+        self.assertIn("`^{}`", rest)
+        self.assertIn("refs/tags/v<version>", rest)
+
+    def test_the_ls_remote_pattern_really_returns_the_tag_line_of_a_lightweight_tag(self):
+        import shutil
+        import subprocess
+        import tempfile
+        if shutil.which("git") is None:
+            self.skipTest("git is not installed")
+        pattern = re.search(r"`git ls-remote \S+ '([^']*)'`", self.text).group(1).replace("<version>", "9.9.9")
+        with tempfile.TemporaryDirectory() as tmp:
+            who = "@".join(("t", "example.invalid"))  # built at run time: no address-shaped literal in the file
+            env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "PATH": os.environ["PATH"],
+                   "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": who, "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": who}
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=tmp, env=env, check=True, capture_output=True, text=True).stdout
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "x")
+            sha = git("rev-parse", "HEAD").strip()
+            git("tag", "v9.9.9")
+            lines = git("ls-remote", ".", pattern).splitlines()
+            self.assertEqual([line.split("\t") for line in lines], [[sha, "refs/tags/v9.9.9"]])
+            self.assertEqual(git("ls-remote", ".", "refs/tags/v9.9.9^{}"), "")
+
+    def test_the_flag_exists_in_the_script(self):
+        self.assertIn('"--template-commit"', (ROOT / "scripts" / "initialize-project").read_text(encoding="utf-8"))
+
+
+class DraftPrComesAfterACommitAndPush(unittest.TestCase):
+    """GitHub may refuse a draft PR for a branch with no commit ahead of the base: start-cr, implement-approved-cr and CLAUDE.md
+    all put a commit and a push before `gh pr create`."""
+
+    def assert_commit_then_push_then_pr(self, text, what):
+        pr = text.index("gh pr create")
+        commit, push = text.find("commit"), text.find("push")
+        self.assertTrue(0 <= commit < push < pr, f"{what}: commit, then push, then gh pr create")
+
+    def steps(self, skill):
+        return (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8").split("## Steps", 1)[1].split("## Reads", 1)[0]
+
+    def test_implement_approved_cr_commits_and_pushes_before_it_opens_the_pr(self):
+        steps = self.steps("implement-approved-cr")
+        self.assert_commit_then_push_then_pr(steps, "implement-approved-cr")
+        self.assertLess(steps.index("git switch -c"), steps.index("git push -u origin impl/CR-<n>-<slug>"))
+
+    def test_implement_approved_cr_ticks_the_first_item_after_the_pr_exists(self):
+        steps = self.steps("implement-approved-cr")
+        self.assertLess(steps.index("gh pr create --draft"), steps.index("scripts/pr-checkpoint tick 1"))
+        self.assertLess(steps.index("scripts/pr-checkpoint tick 1"), steps.index("scripts/pr-checkpoint ready"))
+
+    def test_start_cr_commits_and_pushes_before_it_opens_the_pr(self):
+        self.assert_commit_then_push_then_pr(self.steps("start-cr"), "start-cr")
+
+    def test_claude_md_puts_the_commit_and_push_before_the_draft_pr(self):
+        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        line = next(line for line in text.splitlines() if "draft PR early" in line)
+        self.assert_commit_then_push_then_pr(line.split("**draft PR early**", 1)[1], "CLAUDE.md")
+
+
 class StartCrLabelsOnlyAfterConfirmation(unittest.TestCase):
     """T-13, static: the one label write adds an existing label to an issue; nothing creates a label."""
 
