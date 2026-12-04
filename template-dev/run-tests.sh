@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run the template's own tests (standard library only, no network).
 #   template-dev/run-tests.sh [manifest|leak|engine|ci|gate|skills|instructions|sync|dry-run|e2e|all]
+set -euo pipefail
+
 # manifest  T-1 and the generation part of T-2
 # leak      T-15 and the scan part of T-21
 # engine    the install engine and the CI manifest (T-14: both architectures, checksums)
@@ -12,7 +14,6 @@
 # dry-run   dry-run.sh with an instant gate, its helper, and the generate/sync/skills jobs of template-ci.yml (T-2, T-3, T-21)
 # e2e       the end-to-end scenario offline: schema and edits (T-30), `gh` grammar scan (T-27), played on a generated tree (T-31); needs gate tools
 # gate      the gate's fixtures (tests/quality-gate/run.sh: one passing and failing case per check; T-19 forbidden-api)
-set -euo pipefail
 
 usage() {
   echo "usage: ${0##*/} [manifest|leak|engine|ci|gate|skills|instructions|sync|dry-run|e2e|all]" >&2
