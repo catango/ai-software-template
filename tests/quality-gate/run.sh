@@ -19,7 +19,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=noreply GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=noreply
 export GATE_SELFTEST=1
 # The policy base commit (and the head branch name that owned-drift reads) is set by the tests that need it, never inherited.
-unset GATE_BASE_REF GATE_HEAD_REF GITHUB_HEAD_REF
+unset GATE_BASE_REF GATE_HEAD_REF GITHUB_HEAD_REF GITHUB_ACTIONS
 
 PASSED=0
 FAILED=0
@@ -459,6 +459,14 @@ test_dispatcher() {
     fail "workflow-command sequences in findings are neutralised"
   else
     ok "workflow-command sequences in findings are neutralised"
+  fi
+  # in Actions the gate writes its own error annotations; the forged command still is not among the lines that start with "::"
+  RC=0
+  OUT=$(GITHUB_ACTIONS=true "$BASH" "$repo/scripts/quality-gate.sh" --only bash-hygiene 2>&1) || RC=$?
+  if grep -q '^::' <<<"$OUT" && ! grep '^::' <<<"$OUT" | grep -qvE '^::error[ :]' && ! contains "$OUT" '::notice::'; then
+    ok "in Actions only the gate's own error annotations start a line with ::"
+  else
+    fail "in Actions only the gate's own error annotations start a line with ::"
   fi
 }
 
