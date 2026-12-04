@@ -238,7 +238,7 @@ def apply_edits(tree, edits, values):
         if path.is_symlink() or not path.is_file():
             _fail(where, "is not a regular file")
         try:
-            text = path.read_text(encoding="utf-8", newline="")
+            text = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             _fail(where, "is not UTF-8 text")
         if edit["kind"] == "replace-line":
@@ -255,5 +255,5 @@ def apply_edits(tree, edits, values):
             if not text.endswith("\n"):
                 _fail(where, "does not end with a line break")
             result = text + edit["line"] + "\n"
-        path.write_text(result, encoding="utf-8", newline="")
+        path.write_bytes(result.encode("utf-8"))
     return edited_paths(edits)
