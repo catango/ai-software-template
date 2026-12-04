@@ -574,7 +574,7 @@ class StaticChecks(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    """The jobs `generate`, `sync` and `skills` of template-ci.yml: both architectures, both configurations, and the aggregate."""
+    """The jobs `generate`, `sync`, `skills` and `e2e-offline` of template-ci.yml: both architectures, both configurations, and the aggregate."""
 
     def setUp(self):
         self.text = WORKFLOW.read_text()
@@ -588,7 +588,7 @@ class Workflow(unittest.TestCase):
         return dict(re.findall(r'- name: "([a-z0-9-]+)"\n    runner: "([a-z0-9.-]+)"', text))
 
     def test_the_jobs_of_the_file(self):
-        self.assertEqual(sorted(self.jobs), sorted(["manifest", "leak", "engine", "ci", "skills", "sync", "generate", "template-ci"]))
+        self.assertEqual(sorted(self.jobs), sorted(["manifest", "leak", "engine", "ci", "skills", "sync", "generate", "e2e-offline", "template-ci"]))
 
     def test_the_aggregate_needs_every_other_job(self):
         keys = test_ci.job_keys(self.jobs["template-ci"])
@@ -604,7 +604,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(test_ci.job_keys(self.jobs["generate"])["runs-on"], "${{ matrix.runner }}")
 
     def test_sync_and_skills_run_both_architectures(self):
-        for job in ("sync", "skills"):
+        for job in ("sync", "skills", "e2e-offline"):
             with self.subTest(job=job):
                 self.assertIn("arch: [amd64, arm64]", self.matrix(job))
                 self.assertEqual(test_ci.job_keys(self.jobs[job])["runs-on"], "${{ matrix.runner }}")
@@ -612,7 +612,7 @@ class Workflow(unittest.TestCase):
     def test_the_runner_labels_are_those_of_the_configuration(self):
         labels = self.labels_of_the_configuration()
         self.assertEqual(sorted(labels), ["amd64", "arm64"])
-        for job in ("generate", "sync", "skills"):
+        for job in ("generate", "sync", "skills", "e2e-offline"):
             body = self.matrix(job)
             for arch, runner in labels.items():
                 self.assertRegex(body, rf"- arch: {arch}\n\s+runner: {re.escape(runner)}\n", f"{job} {arch}")
@@ -646,6 +646,13 @@ class Workflow(unittest.TestCase):
         keys, script = test_ci.step(self.jobs["generate"], "Install the gate tools")
         self.assertIn("python3 -I toolchain/install install --profile gate", script)
         self.assertIn('--arch "$ARCH"', script)
+
+    def test_e2e_offline_installs_the_gate_tools_and_runs_the_scenario_tests(self):
+        keys, script = test_ci.step(self.jobs["e2e-offline"], "Install the gate tools")
+        self.assertIn("python3 -I toolchain/install install --profile gate", script)
+        self.assertIn('--arch "$ARCH"', script)
+        keys, script = test_ci.step(self.jobs["e2e-offline"], "Run the end-to-end scenario tests")
+        self.assertEqual(script.strip(), "template-dev/run-tests.sh e2e")
 
     def test_no_job_is_skipped_or_tolerated_and_no_other_repository_is_fetched(self):
         for job, body in self.jobs.items():

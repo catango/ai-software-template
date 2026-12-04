@@ -1,0 +1,48 @@
+# The argument forms of `gh` that the template's scripts use (CR-39 design 15.3, plan row 10). Template-only.
+#
+# This is the template's copy of the grammar of the `gh` stand-in of the platform repository's operator script. The stand-in accepts
+# only these forms and refuses every other. The static scan in template-dev/lib/gh_scan.py checks that every `gh` call in `scripts/` is
+# one of them, and that every form below is used (so the grammar is no wider than the scripts). Moving the pin of the end-to-end run
+# compares this file with the stand-in's grammar (template-dev/docs/e2e.md). The schema is closed (see gh_scan.py).
+#
+# A form is the argument list after `gh`. A token in braces is a kind: {path} {method} {field} {typed} {query}. `more` lists the pairs that
+# may follow the fixed tokens, in any order and any number.
+
+schema_version = 1
+
+[kind.path]
+# A REST path of a repository: `repos/` and segments, with an optional query string. No leading slash, no host, no `.` or `..` segment
+# (also not as %2e).
+pattern = '(?!.*%2[eE])repos/(?!\.\.?(?:/|\?|$))[A-Za-z0-9._%-]+(/(?!\.\.?(?:/|\?|$))[A-Za-z0-9._%-]+)*(\?[A-Za-z0-9_.=&%-]+)?'
+
+[kind.method]
+values = ["POST", "PATCH"]
+
+[kind.field]
+# One `-f` (raw string) value: key=value. A key may end in [] (an array field).
+pattern = '[A-Za-z][A-Za-z0-9_]*(\[\])?=.*'
+
+[kind.typed]
+# One `-F` (typed) value: key=value, and the value does not start with `@`: gh reads a local file for `-F key=@file`.
+pattern = '[A-Za-z][A-Za-z0-9_]*(\[\])?=[^@].*|[A-Za-z][A-Za-z0-9_]*(\[\])?='
+
+[kind.query]
+# The `query` field of a GraphQL call. In the scripts it is a string literal (gate check forbidden-api).
+pattern = 'query=.+'
+
+[[form]]
+id = "rest-get"
+argv = ["api", "{path}"]
+
+[[form]]
+id = "rest-write-input"
+argv = ["api", "-X", "{method}", "{path}", "--input", "-"]
+
+[[form]]
+id = "rest-write-field"
+argv = ["api", "-X", "POST", "{path}", "-f", "{field}"]
+
+[[form]]
+id = "graphql"
+argv = ["api", "graphql", "-f", "{query}"]
+more = [["-f", "{field}"], ["-F", "{typed}"]]
